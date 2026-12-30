@@ -1,0 +1,86 @@
+"""Optional browser smoke test against synthetic intercepted Auth/REST only. Build the connected app first. Requires Python Playwright."""
+import json,base64,time,threading,functools,os
+from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+class Quiet(SimpleHTTPRequestHandler):
+ def log_message(self,*_):pass
+server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(Path('dist').resolve())))
+threading.Thread(target=server.serve_forever,daemon=True).start()
+url=f'http://127.0.0.1:{server.server_port}/'
+uid='11111111-1111-4111-8111-111111111111'
+fid='33333333-3333-4333-8333-333333333333'
+fake_email='synthetic@example.invalid'
+def enc(x):return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip('=')
+def token(aal):return enc({'alg':'HS256','typ':'JWT'})+'.'+enc({'sub':uid,'role':'authenticated','aal':aal,'iat':int(time.time()),'exp':int(time.time())+3600,'amr':[{'method':'password','timestamp':int(time.time())}]})+'.'+('A'*43)
+with sync_playwright() as pw:
+ browser=pw.chromium.launch(executable_path=os.environ.get('VITALIS_CHROMIUM_EXECUTABLE') or None,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
+ context=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
+ state={'verified':False,'pending':False,'owner':True,'aal':'aal1','owner_reads':0}
+ def user():
+  return {'id':uid,'aud':'authenticated','role':'authenticated','email':fake_email,'email_confirmed_at':'2026-01-01T00:00:00Z','created_at':'2026-01-01T00:00:00Z','app_metadata':{'provider':'email','providers':['email']},'user_metadata':{},'factors':[{'id':fid,'friendly_name':'VITALIS','factor_type':'totp','status':'verified' if state['verified'] else 'unverified','created_at':'2026-01-01T00:00:00Z','updated_at':'2026-01-01T00:00:00Z'}] if state['verified'] or state['pending'] else []}
+ def session():return {'access_token':token(state['aal']),'refresh_token':'synthetic-refresh-only','expires_in':3600,'token_type':'bearer','user':user()}
+ unexpected=[]
+ def mock(route):
+  request=route.request; path=urlparse(request.url).path; method=request.method
+  def respond(data,status=200):
+   route.fulfill(status=status,headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, OPTIONS, DELETE','content-type':'application/json'},body=json.dumps(data))
+  if method=='OPTIONS':return respond({})
+  if path=='/auth/v1/token' and method=='POST':
+   state['aal']='aal1';return respond(session())
+  if path=='/auth/v1/user' and method=='GET':return respond(user())
+  if path=='/auth/v1/factors' and method=='POST':
+   state['pending']=True
+   return respond({'id':fid,'type':'totp','friendly_name':'VITALIS','totp':{'qr_code':'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20" fill="white"/></svg>','secret':'SYNTHETICSETUPKEY','uri':'otpauth://totp/mock'}})
+  if path.endswith('/challenge') and method=='POST':
+   return respond({'id':'44444444-4444-4444-8444-444444444444','type':'totp','expires_at':int(time.time())+300})
+  if path.endswith('/verify') and method=='POST':
+   if (request.post_data_json or {}).get('code')!='123456':return respond({'message':'bad code','code':'mfa_verification_failed'},400)
+   state['verified']=True;state['pending']=False;state['aal']='aal2';return respond(session())
+  if path=='/rest/v1/app_owner' and method=='GET':
+   state['owner_reads']+=1
+   return respond([{'user_id':uid}] if state['aal']=='aal2' and state['owner'] else [])
+  if path=='/auth/v1/logout' and method=='POST':return route.fulfill(status=204,headers={'access-control-allow-origin':'*'})
+  unexpected.append((method,path));return respond({'message':'unexpected synthetic endpoint'},404)
+ def restrict(route):
+  # No real Auth calls, no third-party network and no real credentials.
+  req=route.request.url
+  if req.startswith(url):return route.continue_()
+  if req.startswith('https://epmjdxoqcoefatsufioi.supabase.co/'):return mock(route)
+  return route.abort()
+ context.route('**/*',restrict)
+ page=context.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+ def wait_text(t):page.get_by_text(t,exact=False).first.wait_for(timeout=8000)
+ def login():
+  page.get_by_label('Email',exact=True).fill(fake_email)
+  page.get_by_label('Password',exact=True).fill('synthetic-password-only')
+  page.get_by_role('button',name='Sign in',exact=True).click()
+  wait_text('Verify your identity')
+ page.goto(url); login()
+ assert state['owner_reads']==0
+ assert not page.get_by_text('Private session · live ingestion disabled').is_visible()
+ page.get_by_role('button',name='Set up authenticator').click()
+ page.get_by_text('Setting up on this device?').click();wait_text('SYNTHETICSETUPKEY')
+ page.get_by_label('Authentication code').fill('111111')
+ page.get_by_role('button',name='Verify',exact=True).click();wait_text('Verification failed.')
+ assert state['owner_reads']==0
+ page.get_by_label('Authentication code').fill('123456')
+ page.get_by_role('button',name='Verify',exact=True).click();wait_text('Private session · live ingestion disabled')
+ assert state['owner_reads']>=1
+ assert page.get_by_text('Awaiting your rhythm',exact=True).is_visible()
+ assert not page.get_by_text('Synthetic preview — not your health data').is_visible()
+ assert page.evaluate('localStorage.length')==0
+ page.reload();page.get_by_label('Email',exact=True).wait_for(timeout=8000)
+ state['owner']=False
+ login();assert not page.get_by_role('button',name='Set up authenticator').is_visible()
+ page.get_by_label('Authentication code').fill('123456')
+ page.get_by_role('button',name='Verify',exact=True).click();wait_text('Access not authorised.')
+ assert not page.get_by_text('Private session · live ingestion disabled').is_visible()
+ page.get_by_role('button',name='Sign out',exact=True).click();page.get_by_label('Email',exact=True).wait_for(timeout=8000)
+ page.get_by_role('button',name='Explore synthetic preview').click();wait_text('Synthetic preview — not your health data')
+ assert not errors,errors
+ assert not unexpected,unexpected
+ print('PASS synthetic mocked browser: AAL1 locked, setup/manual key, bad code rejection, AAL2 owner accepted, no localStorage tokens, reload locks, AAL2 non-owner denied, signout, labelled demo')
+ browser.close()
+server.shutdown()

@@ -14,3 +14,16 @@ test('ingestion and cloud AI off by default',()=>{
 test('offline cache is explicit static allowlist, never arbitrary requests',()=>{
  const s=read('scripts/build-sw.mjs');assert.match(s,/u.origin!==scope.origin/);assert.match(s,/FILES.includes\(rel\)/);assert.match(s,/e.request.method!==\'GET\'/);assert.match(s,/!u.search/);
 });
+test('private dashboard checks actual Auth assurance, verified TOTP and owner, with no signup UI',()=>{
+ const s=read('src/main.tsx');
+ assert.match(s,/getAuthenticatorAssuranceLevel\(s.access_token\)/);
+ assert.match(s,/auth\.currentLevel!=='aal2'/);
+ assert.match(s,/factors\.totp\.find\(f=>f\.status==='verified'\)/);
+ assert.match(s,/from\('app_owner'\).*maybeSingle\(\)/);
+ assert.match(s,/verificationEpoch\.current/);
+ assert.doesNotMatch(s,/\.auth\.signUp\(/);
+ assert.match(s,/stage==='ready'/);
+});
+test('production CSP confines backend connectivity to the configured project',()=>{
+ const s=read('vite.config.ts');assert.match(s,/production-csp/);assert.match(s,/url\.replace\('https:','wss:'\)/);assert.doesNotMatch(s,/https:\/\/\*\.supabase\.co/);
+});

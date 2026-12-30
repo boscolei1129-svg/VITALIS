@@ -5,14 +5,14 @@ Node 24: `npm ci`, `npm test`, `npm run dev`, `npm run build`.
 Without configuration, the live interface is locked. An explicitly labelled synthetic preview is available. The preview is not physiological validation.
 ## Security gate
 - Create a dedicated Supabase Free project only in an approved organisation and region. Never reuse another product's backend.
-- Disable public signup; manually provision sole owner and MFA. Add the owner UUID to `app_owner` server-side after schema review. The SQL draft is not yet applied or security-tested against a live database.
+- Disable public signup; manually provision sole owner and MFA. Add the owner UUID to `app_owner` server-side after schema review. The foundation schema is deployed on the dedicated project. Sole-owner provisioning and disabled signup were verified. Live signed-token MFA and logout/recovery remain acceptance gates.
 - Configure only the project URL and **publishable** key in the frontend. Never use a secret or service-role key. Session tokens are held in memory; no localStorage health cache; re-login upon refresh/close.
 - MFA and RLS must deny anonymous users, other accounts and AAL1. Test those with actual database roles and signed sessions; static tests are not proof.
 - No Google sync, health ingestion, cloud AI, or retention deletion is implemented/enabled at this stage.
 - PWA shell caches only built static assets, not API responses. Test installability on target devices; iOS/Android not verified.
-- GitHub Pages deploy workflow intentionally deferred; no publication before account approval and security tests.
+- GitHub Pages serves a compiled shell from the dedicated deployment branch. The real-data system stays locked until the remaining security gates pass.
 ## Scope
-Original dark/light layout, responsive navigation, explicit demo, modifiable insight widgets, date controls and settings. Future modules have empty states rather than simulated functionality. App auth is scaffolded and not live verified.
+Original dark/light layout, responsive navigation, explicit demo, modifiable insight widgets, date controls and settings. Future modules have empty states rather than simulated functionality. The login flow requires a signed MFA session, a verified TOTP factor and a matching server-managed owner row; an actual owner must complete the live MFA and logout tests.
 
 ## GitHub Pages preview
-The separate `gh-pages` branch contains the compiled public-safe static preview. Configure Settings → Pages → Deploy from a branch → `gh-pages` → /(root). It is deliberately locked to synthetic preview until verified backend configuration is supplied. Do not put secrets or health records in Git, regardless of branch.
+The separate `gh-pages` branch contains the compiled public-safe static preview. Configure Settings → Pages → Deploy from a branch → `gh-pages` → /(root). The connected build uses only the public project URL and publishable key. The user may sign in and complete TOTP enrollment, but all real health ingestion remains disabled. For repeat deployment, set the two VITE_ variables from Supabase project settings when building; do not expose service-role keys. Do not put secrets or health records in Git, regardless of branch.
