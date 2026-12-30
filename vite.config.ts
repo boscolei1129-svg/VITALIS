@@ -1,3 +1,0 @@
-import {defineConfig} from 'vite';
-import react from '@vitejs/plugin-react';
-export default defineConfig({base:'./',plugins:[{name:'dev-csp',apply:'serve',transformIndexHtml:html=>html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/,'')},react()]});
