@@ -16,3 +16,6 @@ Original dark/light layout, responsive navigation, explicit demo, modifiable ins
 
 ## GitHub Pages preview
 The separate `gh-pages` branch contains the compiled public-safe static preview. Configure Settings → Pages → Deploy from a branch → `gh-pages` → /(root). The connected build uses only the public project URL and publishable key. The user may sign in and complete TOTP enrollment, but all real health ingestion remains disabled. For repeat deployment, set the two VITE_ variables from Supabase project settings when building; do not expose service-role keys. Do not put secrets or health records in Git, regardless of branch.
+
+## Google Health probe (M1, v0.1.2)
+In Settings, an authenticated owner can run authorization and token renewal verification. See `docs/security-gate.md`. Server-side code in `supabase/functions/vitalis-google-health` uses the official OAuth client library; only a verified owner session may initiate it. It stores encrypted refresh credentials server-side, **not measurements**. Do not commit any OAuth client secrets, refresh tokens, encryption keys or health records. Google consent and long-term renewal are still outstanding; do not enable ingestion.

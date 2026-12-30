@@ -1,0 +1,20 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {randomState,digest,makeKeys,seal,unseal,identityTag} from '../supabase/functions/vitalis-google-health/crypto.ts';
+test('OAuth probes use random 256-bit state and encrypted owner/session-bound credentials',async()=>{
+ const key=await makeKeys(randomBytes(32).toString('base64'));
+ const other=await makeKeys(randomBytes(32).toString('base64'));
+ const state=randomState();assert.match(state,/^[A-Za-z0-9_-]{43}$/);assert.notEqual(randomState(),state);
+ assert.match(await digest(state),/^[a-f0-9]{64}$/);
+ const text='synthetic-refresh-token';
+ const sealed=await seal(key,text,'owner-session-state');
+ assert.notEqual(await seal(key,text,'owner-session-state'),sealed);
+ assert.equal(await unseal(key,sealed,'owner-session-state'),text);
+ await assert.rejects(unseal(key,sealed,'other-owner-session-state'));
+ await assert.rejects(unseal(other,sealed,'owner-session-state'));
+ let [v,iv,c]=sealed.split('.');let bytes=Buffer.from(c,'base64url');bytes[0]^=1;
+ await assert.rejects(unseal(key,[v,iv,bytes.toString('base64url')].join('.'),'owner-session-state'));
+ assert.equal(await identityTag(key,'synthetic-id'),await identityTag(key,'synthetic-id'));
+ assert.notEqual(await identityTag(key,'synthetic-id'),await identityTag(other,'synthetic-id'));
+});

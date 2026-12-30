@@ -41,6 +41,11 @@ with sync_playwright() as pw:
   if path=='/rest/v1/app_owner' and method=='GET':
    state['owner_reads']+=1
    return respond([{'user_id':uid}] if state['aal']=='aal2' and state['owner'] else [])
+  if path=='/functions/v1/vitalis-google-health' and method=='POST':
+   assert state['aal']=='aal2' and state['owner']
+   action=(request.post_data_json or {}).get('action')
+   if action=='status':return respond({'configured':True,'connected':False,'ingestion_enabled':False})
+   if action=='start':return respond({'authorization_url':'https://accounts.google.com/o/oauth2/v2/auth?state=synthetic','expires_in':600})
   if path=='/auth/v1/logout' and method=='POST':return route.fulfill(status=204,headers={'access-control-allow-origin':'*'})
   unexpected.append((method,path));return respond({'message':'unexpected synthetic endpoint'},404)
  def restrict(route):
@@ -71,6 +76,13 @@ with sync_playwright() as pw:
  assert page.get_by_text('Awaiting your rhythm',exact=True).is_visible()
  assert not page.get_by_text('Synthetic preview — not your health data').is_visible()
  assert page.evaluate('localStorage.length')==0
+ page.get_by_role('button',name='Settings',exact=True).first.click()
+ wait_text('Ready for read-only authorization testing.')
+ page.get_by_role('button',name='Prepare Google authorization').click()
+ link=page.get_by_role('link',name='Continue to Google in a new tab')
+ link.wait_for(timeout=8000)
+ assert link.get_attribute('href').startswith('https://accounts.google.com/o/oauth2/v2/auth?')
+ assert link.get_attribute('rel')=='noopener noreferrer'
  page.reload();page.get_by_label('Email',exact=True).wait_for(timeout=8000)
  state['owner']=False
  login();assert not page.get_by_role('button',name='Set up authenticator').is_visible()
@@ -81,6 +93,6 @@ with sync_playwright() as pw:
  page.get_by_role('button',name='Explore synthetic preview').click();wait_text('Synthetic preview — not your health data')
  assert not errors,errors
  assert not unexpected,unexpected
- print('PASS synthetic mocked browser: AAL1 locked, setup/manual key, bad code rejection, AAL2 owner accepted, no localStorage tokens, reload locks, AAL2 non-owner denied, signout, labelled demo')
+ print('PASS synthetic mocked browser: AAL1 locked, setup/manual key, bad code rejection, AAL2 owner accepted, no localStorage tokens, reload locks, AAL2 non-owner denied, signout, labelled demo, owner-only Google authorization UI')
  browser.close()
 server.shutdown()
