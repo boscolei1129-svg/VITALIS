@@ -1,1 +1,18 @@
-# VITALIS
+# VITALIS — Secure foundation (M1 draft)
+Private health intelligence web application. This public-safe source contains no personal measurements, OAuth credentials or account identifiers.
+## Run
+Node 24: `npm ci`, `npm test`, `npm run dev`, `npm run build`.
+Without configuration, the live interface is locked. An explicitly labelled synthetic preview is available. The preview is not physiological validation.
+## Security gate
+- Create a dedicated Supabase Free project only in an approved organisation and region. Never reuse another product's backend.
+- Disable public signup; manually provision sole owner and MFA. Add the owner UUID to `app_owner` server-side after schema review. The SQL draft is not yet applied or security-tested against a live database.
+- Configure only the project URL and **publishable** key in the frontend. Never use a secret or service-role key. Session tokens are held in memory; no localStorage health cache; re-login upon refresh/close.
+- MFA and RLS must deny anonymous users, other accounts and AAL1. Test those with actual database roles and signed sessions; static tests are not proof.
+- No Google sync, health ingestion, cloud AI, or retention deletion is implemented/enabled at this stage.
+- PWA shell caches only built static assets, not API responses. Test installability on target devices; iOS/Android not verified.
+- GitHub Pages deploy workflow intentionally deferred; no publication before account approval and security tests.
+## Scope
+Original dark/light layout, responsive navigation, explicit demo, modifiable insight widgets, date controls and settings. Future modules have empty states rather than simulated functionality. App auth is scaffolded and not live verified.
+
+## GitHub Pages preview
+The separate `gh-pages` branch contains the compiled public-safe static preview. Configure Settings → Pages → Deploy from a branch → `gh-pages` → /(root). It is deliberately locked to synthetic preview until verified backend configuration is supplied. Do not put secrets or health records in Git, regardless of branch.
