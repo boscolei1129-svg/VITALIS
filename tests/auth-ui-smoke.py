@@ -50,6 +50,9 @@ with sync_playwright() as pw:
    if (request.post_data_json or {}).get('code')!=expected:return respond({'message':'bad code','code':'mfa_verification_failed'},400)
    if backup in path:state['backup']='verified'
    state['verified']=True;state['pending']=False;state['aal']='aal2';return respond(session())
+  if path=='/rest/v1/rpc/vitalis_storage_bytes':
+   assert state['owner'] and state['aal']=='aal2'
+   return respond(None if state.get('no_usage') else 14000000)
   if path=='/rest/v1/app_owner' and method=='GET':
    state['owner_reads']+=1
    return respond([{'user_id':uid}] if state['aal']=='aal2' and state['owner'] else [])
@@ -81,7 +84,7 @@ with sync_playwright() as pw:
    if action=='synthetic_export':
     fixture=''.join(json.dumps(dict(synthetic=True,sequence=i,value=(i*17)%113,time=1700000000+i*60),separators=(',',':'))+chr(10) for i in range(10000))
     return route.fulfill(status=200,headers={'access-control-allow-origin':'*','content-type':'text/plain; charset=utf-8'},body=fixture)
-   if action=='status':return respond({'configured':True,'connected':False,'ingestion_enabled':False})
+   if action=='status':return respond({'sizing_chunks':[dict(sample_day='2026-01-0'+str(i),total_chunks=9,complete_chunks=9,partial_chunks=0,pending_chunks=0,records=40000,response_bytes=24000000) for i in range(1,4)],'configured':True,'connected':False,'ingestion_enabled':False})
    if action=='start':return respond({'authorization_url':'https://accounts.google.com/o/oauth2/v2/auth?state=synthetic','expires_in':600})
   if path=='/auth/v1/logout' and method=='POST':state['signedout']=True;return route.fulfill(status=204,headers={'access-control-allow-origin':'*'})
   unexpected.append((method,path));return respond({'message':'unexpected synthetic endpoint'},404)
@@ -230,6 +233,17 @@ with sync_playwright() as pw:
  assert page.evaluate('localStorage.length')==0
  page.get_by_role('button',name='Settings',exact=True).first.click()
  wait_text('Ready for read-only authorization testing.')
+ page.get_by_role('button',name='Check storage').click()
+ wait_text('14.00 MB used')
+ wait_text('Peak day model · 198.80 MB')
+ page.get_by_role('button',name='90 days',exact=True).click()
+ wait_text('Keep this import blocked.')
+ assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ state['no_usage']=True
+ page.get_by_role('button',name='Refresh storage').click()
+ wait_text('Storage could not be verified')
+ assert '14.00 MB used' not in page.content()
+ print('PASS storage projection, ceiling and stale data removal')
  page.get_by_role('button',name='Prepare Google authorization').click()
  link=page.get_by_role('link',name='Continue to Google in a new tab')
  link.wait_for(timeout=8000)

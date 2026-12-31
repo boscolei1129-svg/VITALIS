@@ -145,3 +145,13 @@ Today uses the existing owner-only seven-day read on demand. The first and lates
 The sleep ring shows duration against a twelve-hour display scale. Readiness and stress are optional direct self-ratings, including separate study and sports readiness. Missing responses stay blank. No physiological stress, arousal, readiness or recovery score is approved. Earlier medians remain descriptive. Sleep midpoint uses elapsed session time. Estimated efficiency divides sleep minutes by session duration, a proxy for time in bed. Timing variation averages absolute clock differences across adjacent available dates only, with at least two pairs.
 
 The prompt defaults to 06:00 through 11:59 device time after Today is visible. Check automatic opening, skipping, optional ratings, edits, clearing, first/latest switching and sign-out using synthetic browser fixtures. Verify on personal phone and tablet before marking the workflow accepted. Keep long-lived renewal, backup automation and production key recovery separate from this preview.
+
+## M3 · Owner feedback
+
+The owner confirmed the v0.3.0 dashboard workflow. Device coverage was not specified. This verifies the interaction only. The source duration discrepancy and validation of physiological scores remain separate.
+
+## M4 · Storage centre
+
+Apply scripts/owner-storage.sql once. The invoker function relies on app_owner RLS and an explicit owner and AAL2 check. A rollback-only role test verified anonymous denial, null for an AAL1 owner and unrelated AAL2 subject, and a positive byte count for the AAL2 owner. No new write privilege was granted.
+
+The Settings view requests the existing authorised diagnostic status and the current database size on demand. Refresh discards previous results before requesting new ones. Only complete contiguous samples produce estimates. Decimal MB, a 300 MB review point and a 350 MB operating ceiling apply to this view. The existing planning helper also reports earlier conservative warning states for batch planning. Neither is a transactional write guard. Archive object usage, disk headroom, WAL, backup custody, late revisions and scheduled recovery are separate checks. Keep imports and pruning disabled.
