@@ -1,3 +1,4 @@
+import {Buffer} from "node:buffer";
 import { createPublicKey, verify, createHash, timingSafeEqual } from 'node:crypto';
 const type='type.googleapis.com/google.crypto.tink.EcdsaPublicKey';
 export const equalSecret=(actual,expected)=>typeof actual==='string'&&typeof expected==='string'&&expected.length>=40&&timingSafeEqual(createHash('sha256').update(actual).digest(),createHash('sha256').update(expected).digest());

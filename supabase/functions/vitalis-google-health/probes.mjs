@@ -1,3 +1,4 @@
+import {Buffer} from "node:buffer";
 import {createCipheriv,createDecipheriv,createHash,randomBytes,hkdfSync,timingSafeEqual} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
 const scope='https://www.googleapis.com/auth/googlehealth.';
