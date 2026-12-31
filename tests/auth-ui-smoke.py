@@ -58,6 +58,11 @@ with sync_playwright() as pw:
     assert request.headers['authorization'].startswith('Bearer ')
     if state.get('signedout'):return respond({'error':'Owner MFA required'},401)
     return respond({'live':True})
+   if action=='sleep_week':
+    assert request.post_data_json.get('zone')
+    days=[dict(date=f'2026-12-{i}',vitals={},conflicts=[],sessions=[]) for i in range(25,32)]
+    days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,stages={'REM':90,'LIGHT':270,'DEEP':71})])
+    return respond(dict(zone='UTC',days=days,failed=['oxygen']))
    if action=='synthetic_export':
     fixture=''.join(json.dumps(dict(synthetic=True,sequence=i,value=(i*17)%113,time=1700000000+i*60),separators=(',',':'))+chr(10) for i in range(10000))
     return route.fulfill(status=200,headers={'access-control-allow-origin':'*','content-type':'text/plain; charset=utf-8'},body=fixture)
@@ -90,6 +95,19 @@ with sync_playwright() as pw:
  page.get_by_label('Authentication code').fill('123456')
  page.get_by_role('button',name='Verify',exact=True).click();wait_text('Private session · live ingestion disabled')
  assert state['owner_reads']>=1
+ page.locator('button:visible').filter(has_text='Sleep').first.click()
+ page.get_by_role('button',name='Load my seven days').click()
+ wait_text('7h 11m asleep')
+ wait_text('46.5 ms')
+ assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ page.locator('.night-bars button').first.click()
+ wait_text('No verified sleep session')
+ assert '46.5 ms' not in page.content()
+ page.get_by_role('button',name='Clear view').click()
+ wait_text('Load my seven days')
+ assert page.evaluate('localStorage.length+sessionStorage.length')==0
+ page.locator('button:visible').filter(has_text='Today').first.click()
+ print('PASS private sleep week, gaps, clear and navigation')
  assert page.get_by_text('Awaiting your rhythm',exact=True).is_visible()
  assert not page.get_by_text('Synthetic preview — not your health data').is_visible()
  assert page.evaluate('localStorage.length')==0

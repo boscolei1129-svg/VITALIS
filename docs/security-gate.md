@@ -99,3 +99,11 @@ The owner reported successful offline recovery of the synthetic laptop copy. Thi
 scripts/storage-reservations.sql is an isolated, single-session model. It includes pending jobs in both database and archive totals. It rejects exact-limit writes and conflicting job retries. A partial accounting update leaves the reservation outstanding. No object or source data is deleted. The archive test measures serialized encrypted bytes, including metadata. The database cost and accounting snapshots are simulated.
 
 Before deployment, use trusted per-job receipts, measure physical database growth, recheck outstanding capacity before writes and verify concurrent workers in separate database sessions. Aggregate storage growth alone cannot identify which job finished. A full budget must halt new writes without removing the last verified copy.
+
+## M2 · Seven-day read-only view
+
+After owner MFA, open Sleep and choose Load my seven days. The server calculates seven civil dates ending today in the browser zone. Sleep uses the source civil end date. Daily metrics use the provider date. Session clock times render in the device zone. The bar chart uses Google-reported asleep minutes for a single main or unambiguous non-nap session. Blank days do not enter the mean. A week is descriptive only. No calibrated score or diagnostic inference is made.
+
+Six bounded streams use existing read-only scopes. The service refreshes the existing connection under its lease and verifies the live owner session again before returning a projection. The app retains no measurements in database, browser storage or service worker. Leaving Sleep discards the view. Retry with Refresh to pick up corrections. Any failed or incomplete stream is withheld. Overlaps and conflicting daily values are flagged. Source comparison still requires a live owner session.
+
+The separate localhost overlap test uses two PostgreSQL clients, a disposable random schema and synthetic budgets. Install pg in a temporary tool directory and run a copy of scripts/overlap-check.mjs from the repository root with PGUSER, PGPORT and local authentication configured. Confirmed lock waits for database and archive limits and successful rollback release. This does not install a production writer.

@@ -1,3 +1,4 @@
+import {sleepWeek} from './week.mjs';
 import {createClient} from '@supabase/supabase-js';
 import {OAuth2Client,CodeChallengeMethod} from 'google-auth-library';
 import {exportSynthetic,storageSample,makeArchive,restoreArchive,reconciliationProbe,storageSizingDay,storageSizingChunk} from './probes.mjs';
@@ -214,7 +215,7 @@ Deno.serve(async(req)=>{
   if(req.method!=='POST'||req.headers.get('origin')!==ORIGIN)return json({error:'Not permitted'},403);
   const owner=await authOwner(req);if(!owner)return json({error:'Owner MFA required'},401);
   const raw=await req.text();if(raw.length>256)return json({error:'Invalid request'},400);
-  const {action}=JSON.parse(raw);
+  const {action,zone}=JSON.parse(raw);
   if(action==='session_check')return json({live:true});
   const c=configuration();
   if(action==='status'){
@@ -238,7 +239,7 @@ Deno.serve(async(req)=>{
    const authorization_url=client.generateAuthUrl({access_type:'offline',prompt:'consent',response_type:'code',scope:SCOPES,state,code_challenge:codeChallenge,code_challenge_method:CodeChallengeMethod.S256});
    return json({authorization_url,expires_in:600});
   }
-  if(action==='refresh_probe'||action==='storage_sample'){
+  if(action==='sleep_week'||action==='refresh_probe'||action==='storage_sample'){
    const lease=await acquireManual(owner.admin,owner.owner,owner.session);if(!lease)return json({error:'Connection maintenance in progress; retry shortly'},409);
    try{
    const current=await load(owner.admin,owner.owner,owner.session);if(!current)return json({error:'No active connection'},409);
@@ -253,6 +254,13 @@ Deno.serve(async(req)=>{
    if(!scopes.length)throw Error('scope');
    const cipher=await seal(keys,JSON.stringify({refresh_token:newRefresh,health_user_id:id}),tokenAAD(owner.owner));
    if(!await save(owner.admin,{owner:owner.owner,session:owner.session,tag,cipher,scopes,expiry:null,expected:current.token_cipher}))return json({error:'Connection changed; retry'},409);
+   if(action==='sleep_week'){
+    if(!refreshed.credentials.access_token)throw Error('missing access token');
+    const week=await sleepWeek(refreshed.credentials.access_token,scopes,zone);
+    const live=await owner.admin.rpc('vitalis_google_session_valid',{p_owner:owner.owner,p_session:owner.session});
+    if(live.error||live.data!==true)return json({error:'Owner MFA required'},401);
+    return json(week);
+   }
    if(action==='storage_sample'){
     if(!refreshed.credentials.access_token)throw Error('missing access token');
     return json(await storageSample(refreshed.credentials.access_token,scopes));

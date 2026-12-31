@@ -28,6 +28,7 @@ begin
  from pg_temp.reservations where not settled;
  if b.db_used+d+db_cost>=350000000 then return 'database_full'; end if;
  if b.objects_used+o+object_cost>=b.object_limit then return 'archive_full'; end if;
+ update pg_temp.budget set db_used=db_used where singleton; -- force stale snapshot writers to retry
  insert into pg_temp.reservations values(j,fingerprint,db_cost,object_cost,false);
  return 'reserved';
 end $$;

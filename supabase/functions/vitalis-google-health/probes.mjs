@@ -23,7 +23,7 @@ export function queryURL(stream,window,pageToken='',mode='list'){
  u.searchParams.set('filter',name+' >= "'+time(window.start)+'" AND '+name+' < "'+time(window.end)+'"');
  u.searchParams.set('pageSize',String(limit));if(pageToken)u.searchParams.set('pageToken',pageToken);return u;
 }
-async function boundedJSON(response,max=2*1024*1024){
+export async function boundedJSON(response,max=2*1024*1024){
  const reader=response.body?.getReader();if(!reader)throw Error('missing response');let n=0;let chunks=[];
  try{while(true){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>max){await reader.cancel();throw Error('body limit')}chunks.push(value)}}finally{reader.releaseLock()}
  const raw=Buffer.concat(chunks);return {data:JSON.parse(raw.toString('utf8')),bytes:n};
