@@ -63,7 +63,7 @@ with sync_playwright() as pw:
     days=[dict(date=f'2026-12-{i}',vitals={},conflicts=[],sessions=[]) for i in range(25,32)]
     if state.get('sleep_failed'):return respond(dict(zone='UTC',days=days,failed=['sleep'],sleepIssues=['summary']))
     days[1]['vitals']={'hrv':42.5}
-    days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,stages={'REM':90,'LIGHT':270,'DEEP':71})])
+    days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,segments=[[0,600000,'LIGHT'],[600000,800000,'REM'],[1000000,28800000,'DEEP']],brief=[[20000,30000,'BRIEF']],stages={'REM':90,'LIGHT':270,'DEEP':71})])
     return respond(dict(zone='UTC',days=days,failed=['oxygen']))
    if action=='synthetic_export':
     fixture=''.join(json.dumps(dict(synthetic=True,sequence=i,value=(i*17)%113,time=1700000000+i*60),separators=(',',':'))+chr(10) for i in range(10000))
@@ -102,6 +102,16 @@ with sync_playwright() as pw:
  wait_text('7h 11m asleep')
  wait_text('46.5 ms')
  wait_text('Median 44.5 ms')
+ inspector=page.get_by_role('slider',name='Inspect sleep stages')
+ inspector.press('ArrowRight')
+ assert 'Brief awakening' in inspector.get_attribute('aria-valuetext')
+ inspector.press('ArrowRight')
+ inspector.press('ArrowRight')
+ assert 'REM' in inspector.get_attribute('aria-valuetext')
+ inspector.press('ArrowRight')
+ assert 'No stage recorded' in inspector.get_attribute('aria-valuetext')
+ assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ print('PASS stage timeline, brief wake marker and gap')
  page.locator('.compare summary').click()
  page.get_by_label('Hours',exact=True).fill('7')
  page.get_by_label('Minutes',exact=True).fill('11')

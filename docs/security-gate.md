@@ -117,3 +117,9 @@ The automated mirror test wraps a disposable synthetic data key for a test recip
 The owner confirmed personal sleep readings displayed after the parser update. Exact agreement across sessions, stages and vital records remains to be checked. The Sleep comparison form uses local state and subtracts the manually entered source duration from the displayed session duration in minutes. No source value or comparison result is saved. Check the same wake date and same session, excluding naps from the main session total.
 
 Weekly daily-vital charts use only the selected seven dates, retaining gaps. The median uses available values and the scale follows their minimum and maximum. This short window is descriptive only. Selecting a day updates session detail and the daily values together. The release adds no new provider scopes or database writes.
+
+## M2 · Sleep stage timeline
+
+The owner reported agreement of checked sleep durations with Google Health. This verifies the source comparison for those examples only. Stage intervals, completeness, other metrics and clinical accuracy are separate checks.
+
+The interactive chart uses elapsed milliseconds from source session start. It shows reported stage segments and overlays brief awakenings separately, without adjusting source totals. Empty space represents missing timing. Out-of-bounds, malformed or overlapping intervals suppress the affected layer only. No timeline is inferred from summary totals. The chart reader uses device time. Test with mocked sessions on three screen widths, including arrow navigation and partial records.

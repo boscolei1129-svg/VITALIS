@@ -25,3 +25,10 @@
 .series span{position:relative;height:112px;display:grid;place-items:center;margin-bottom:6px}
 .series i{position:absolute;width:11px;height:11px;left:50%;transform:translate(-50%,50%);border:2px solid var(--surface);background:var(--green);border-radius:50%}
 .series [aria-pressed=true] i{outline:2px solid var(--green)}
+.hypno{margin:18px 0;padding:12px 0;border-block:1px solid var(--border)}
+.hypno-grid{display:grid;grid-template-columns:64px minmax(0,1fr);color:var(--muted);font-size:.76rem;line-height:30px}
+.hypno-plot{position:relative;min-height:44px}
+.hypno-plot svg{display:block}
+.week .hypno-plot input[type=range]{position:absolute;inset:0;opacity:0;cursor:crosshair;width:100%;height:100%;margin:0;padding:0}
+.hypno-plot:focus-within{outline:2px solid var(--brand);outline-offset:4px;border-radius:5px}
+.week .hypno-detail{font-variant-numeric:tabular-nums;color:var(--text);font-size:.82rem;margin-top:14px}

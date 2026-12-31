@@ -60,3 +60,19 @@ test('partial window is flagged while complete windows retain stage totals',asyn
  assert.equal(windows.length,3);assert.deepEqual(w.sleepIssues,['http_429']);
  assert.equal(w.days[6].sessions[0].asleep,360);
 });
+test('timeline sorts segments on absolute time, preserves gaps and separates brief awakenings',async()=>{
+ const a={startTime:'2026-12-30T15:00:00Z',endTime:'2026-12-30T15:30:00Z',type:'LIGHT',privateField:'hidden'};
+ const b={startTime:'2026-12-30T17:00:00+01:00',endTime:'2026-12-30T16:30:00Z',type:'REM'};
+ const w=await run(s=>s==='sleep'?{dataPoints:[{sleep:{...sleep,stages:[b,a],shortAwakenings:[{...a,endTime:'2026-12-30T15:01:00Z'}]}}]}:{});
+ const night=w.days[6].sessions[0];
+ assert.deepEqual(night.segments,[[0,1800000,'LIGHT'],[3600000,5400000,'REM']]);
+ assert.deepEqual(night.brief,[[0,60000,'BRIEF']]);
+ assert.equal(night.asleep,420);assert.ok(!JSON.stringify(w).includes('hidden'));
+});
+test('malformed, overlapping, unknown and out-of-window segments never discard the session total',async()=>{
+ const a={startTime:'2026-12-30T15:00:00Z',endTime:'2026-12-30T15:30:00Z',type:'LIGHT'};
+ for(const stages of [[a,a],[{...a,type:'UNKNOWN'}],[{...a,endTime:'invalid'}],[{...a,startTime:'2026-12-30T14:59:59Z'}]]){
+  const w=await run(s=>s==='sleep'?{dataPoints:[{sleep:{...sleep,stages}}]}:{});
+  const n=w.days[6].sessions[0];assert.equal(n.asleep,420);assert.equal(n.segments,null);
+ }
+});

@@ -1,8 +1,9 @@
+import {Timeline,type TimelineData} from './timeline';
 import {series,compareMinutes} from './weekly-stats';
 import {useState} from 'react';
 import {backend} from './backend';
 import './sleep-week.css';
-type Night={start:string;end:string;asleep:number;main:boolean;nap:boolean;stages:Record<string,number>};
+type Night=TimelineData&{start:string;end:string;asleep:number;main:boolean;nap:boolean;stages:Record<string,number>};
 type Day={date:string;sessions:Night[];vitals:Record<string,number>;conflicts:string[]};
 type Week={days:Day[];failed:string[];sleepIssues?:string[];zone:string};
 const metrics=[['hrv','HRV','ms'],['rest','Resting HR','bpm'],['oxygen','Mean SpO₂','%'],['resp','Breathing','/min'],['temp','Skin temperature','°C']];
@@ -86,6 +87,7 @@ export function SleepWeek(){
  {selected.sessions.map(n=><article key={n.start}>
  <div className="section-top"><strong>{n.nap?'Nap':n.main?'Main sleep':'Sleep session'}</strong><strong>{duration(n.asleep)} asleep</strong></div>
  <p>{clock(n.start)} – {clock(n.end)} · {week.zone}</p>
+ <Timeline night={n}/>
  {Object.entries(n.stages).map(([stage,value])=><div className="stage-row" key={stage}><span>{stage}</span><progress aria-label={stage} value={value} max={Math.max(1,...Object.values(n.stages))}/><span>{duration(value)}</span></div>)}
  {!Object.keys(n.stages).length&&<p>Stage breakdown unavailable</p>}<Compare asleep={n.asleep} key={n.start}/></article>)}</section>
  <VitalTrend days={week.days} index={index} pick={pick}/>

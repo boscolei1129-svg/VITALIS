@@ -30,6 +30,29 @@ function wakeDate(interval){
  if(Math.abs(seconds)>64800)throw Error('date');
  return new Date(Date.parse(interval.endTime)+1000*seconds).toISOString().slice(0,10);
 }
+// Display-only elapsed milliseconds. Never recalculate source summary minutes.
+export function timeline(s,start,end){
+ const origin=Date.parse(start),span=Date.parse(end)-origin;
+ const groups=[];
+ for(const [items,marker] of [[s.stages,false],[s.shortAwakenings,true]]){
+  if(items==null){groups.push([]);continue}
+  try{
+   if(!Array.isArray(items)||items.length>2048)throw Error();
+   const sorted=items.map(item=>{
+    const {startTime:a,endTime:b}=item;
+    if(![a,b].every(x=>typeof x==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(x)))throw Error();
+    const from=Date.parse(a)-origin,to=Date.parse(b)-origin;
+    if(!(from>=0&&from<to&&to<=span))throw Error();
+    if(marker)return [from,to,'BRIEF'];
+    if(!['LIGHT','DEEP','REM','AWAKE','RESTLESS','ASLEEP'].includes(item.type))throw Error();
+    return [from,to,item.type];
+   }).sort((a,b)=>a[0]-b[0]);
+   if(sorted.some((x,i)=>i&&sorted[i-1][1]>x[0]))throw Error();
+   groups.push(sorted);
+  }catch{groups.push(null)}
+ }
+ return {segments:groups[0],brief:groups[1]};
+}
 function session(s){
  const {startTime:start,endTime:end}=s.interval;
  const duration=(Date.parse(end)-Date.parse(start))/60000;
@@ -51,7 +74,7 @@ function session(s){
  else if(s.type==='CLASSIC'&&stages.ASLEEP!==undefined)asleep=stages.ASLEEP;
  else throw Error('summary');
  if(asleep>Math.ceil(duration))throw Error('summary');
- return {date,start,end,asleep,stages,nap:s.metadata?.nap===true,main:s.metadata?.mainSleep===true};
+ return {date,start,end,asleep,stages,...timeline(s,start,end),nap:s.metadata?.nap===true,main:s.metadata?.mainSleep===true};
 }
 async function read(stream,window,token,request){
  const rows=[],seen=new Set();
