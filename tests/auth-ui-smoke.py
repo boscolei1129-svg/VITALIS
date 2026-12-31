@@ -63,7 +63,7 @@ with sync_playwright() as pw:
     days=[dict(date=f'2026-12-{i}',vitals={},conflicts=[],sessions=[]) for i in range(25,32)]
     if state.get('sleep_failed'):return respond(dict(zone='UTC',days=days,failed=['sleep'],sleepIssues=['summary']))
     days[1]['vitals']={'hrv':42.5}
-    days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,segments=[[0,600000,'LIGHT'],[600000,800000,'REM'],[1000000,28800000,'DEEP']],brief=[[20000,30000,'BRIEF']],stages={'REM':90,'LIGHT':270,'DEEP':71})])
+    days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,minuteSource='summary',listMinutes=430,segments=[[0,600000,'LIGHT'],[600000,800000,'REM'],[1000000,28800000,'DEEP']],brief=[[20000,30000,'BRIEF']],stages={'REM':90,'LIGHT':270,'DEEP':71})])
     return respond(dict(zone='UTC',days=days,failed=['oxygen']))
    if action=='synthetic_export':
     fixture=''.join(json.dumps(dict(synthetic=True,sequence=i,value=(i*17)%113,time=1700000000+i*60),separators=(',',':'))+chr(10) for i in range(10000))
@@ -116,6 +116,11 @@ with sync_playwright() as pw:
  page.get_by_label('Hours',exact=True).fill('7')
  page.get_by_label('Minutes',exact=True).fill('11')
  wait_text('matches to the minute')
+ wait_text('Google reconciled total · 431 min')
+ page.get_by_label('Minutes',exact=True).fill('12')
+ wait_text('VITALIS shows 1 min less.')
+ page.get_by_label('Minutes',exact=True).fill('10')
+ wait_text('Your entry matches the raw session.')
  page.locator('.series button').nth(1).click()
  wait_text('No verified sleep session')
  assert page.locator('.series svg line').count()==3

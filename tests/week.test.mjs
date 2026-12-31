@@ -6,7 +6,7 @@ const date={year:2026,month:12,day:31};
 const sleep={interval:{civilEndTime:{date},startTime:'2026-12-30T15:00:00Z',endTime:'2026-12-30T23:00:00Z'},metadata:{mainSleep:true},summary:{minutesAsleep:'420',stagesSummary:[{type:'REM',minutes:'82'}]}};
 const point={sleep,name:'private',dataSource:'hidden'};
 const run=(fn,scopes=grants)=>sleepWeek('token',scopes,'Asia/Shanghai',new Date('2026-12-30T19:00Z'),async(u,o)=>{
- const v=fn(u.pathname.split('/').at(-2),u.searchParams,o);
+ const v=fn(u.pathname.split('/').at(-2),u.searchParams,o,u.pathname.endsWith(':reconcile'));
  return v instanceof Response?v:Response.json(v);
 });
 test('seven civil dates cross UTC, pages deduplicate, private fields excluded',async()=>{
@@ -19,7 +19,7 @@ test('seven civil dates cross UTC, pages deduplicate, private fields excluded',a
   if(s==='daily-resting-heart-rate')return {dataPoints:[{dailyRestingHeartRate:{date,beatsPerMinute:'55'}}]};
   return {};
  });
- assert.equal(requests,11);assert.deepEqual(w.failed,[]);assert.equal(w.days.length,7);
+ assert.equal(requests,13);assert.deepEqual(w.failed,[]);assert.equal(w.days.length,7);
  const d=w.days.at(-1);assert.equal(d.sessions.length,1);assert.equal(d.sessions[0].stages.REM,82);
  assert.deepEqual(d.vitals,{rest:55});assert.doesNotMatch(JSON.stringify(w),/private|hidden|token/);
 });
@@ -74,5 +74,18 @@ test('malformed, overlapping, unknown and out-of-window segments never discard t
  for(const stages of [[a,a],[{...a,type:'UNKNOWN'}],[{...a,endTime:'invalid'}],[{...a,startTime:'2026-12-30T14:59:59Z'}]]){
   const w=await run(s=>s==='sleep'?{dataPoints:[{sleep:{...sleep,stages}}]}:{});
   const n=w.days[6].sessions[0];assert.equal(n.asleep,420);assert.equal(n.segments,null);
+ }
+});
+test('one-minute discrepancy preserves reconciled summary in either direction',async()=>{
+ for(const diff of [-1,1]){
+  const w=await run((s,p,o,reconciled)=>s==='sleep'?{dataPoints:[{sleep:{...sleep,summary:{minutesAsleep:String(reconciled?420:420+diff),stagesSummary:['REM','DEEP','LIGHT'].map((type,i)=>({type,minutes:i===0?'139':'140'}))}}}]}:{});
+  const n=w.days[6].sessions[0];
+  assert.equal(n.asleep,420);assert.equal(n.minuteSource,'summary');assert.equal(n.listMinutes,420+diff);
+ }
+});
+test('ambiguous or failed raw lookups cannot invalidate or replace reconciled totals',async()=>{
+ for(const raw of [{dataPoints:[point,point]},new Response('',{status:500})]){
+  const w=await run((s,p,o,reconciled)=>s!=='sleep'?{}:reconciled?{dataPoints:[point]}:raw);
+  const n=w.days[6].sessions[0];assert.equal(n.asleep,420);assert.equal(n.listMinutes,undefined);
  }
 });

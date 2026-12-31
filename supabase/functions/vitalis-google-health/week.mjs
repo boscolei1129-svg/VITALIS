@@ -74,13 +74,13 @@ function session(s){
  else if(s.type==='CLASSIC'&&stages.ASLEEP!==undefined)asleep=stages.ASLEEP;
  else throw Error('summary');
  if(asleep>Math.ceil(duration))throw Error('summary');
- return {date,start,end,asleep,stages,...timeline(s,start,end),nap:s.metadata?.nap===true,main:s.metadata?.mainSleep===true};
+ return {date,start,end,asleep,minuteSource:s.summary?.minutesAsleep!=null?'summary':'stages',stages,...timeline(s,start,end),nap:s.metadata?.nap===true,main:s.metadata?.mainSleep===true};
 }
-async function read(stream,window,token,request){
+async function read(stream,window,token,request,mode='list'){
  const rows=[],seen=new Set();
  let next='';
  for(let page=0;page<3;page++){
-  const r=await request(queryURL(stream,window,next),{headers:{Authorization:'Bearer '+token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6500)});
+  const r=await request(queryURL(stream,window,next,mode),{headers:{Authorization:'Bearer '+token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6500)});
   if(!r.ok){await r.body?.cancel();throw Error('http_'+r.status)}
   const {data}=await boundedJSON(r);
   if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!['dataPoints','nextPageToken'].includes(k)))throw Error('shape');
@@ -112,7 +112,7 @@ export async function sleepWeek(token,scopes,zone,now=new Date(),request=fetch){
    if(i)rows=await read(stream,window,token,request);
    else{
     // Keep sleep responses small. Preserve other complete windows on partial failure.
-    const chunks=await Promise.allSettled([-6,-3,0].map(n=>read(stream,{start:iso(n),end:iso(Math.min(n+3,1))},token,request)));
+    const chunks=await Promise.allSettled([-6,-3,0].map(n=>read(stream,{start:iso(n),end:iso(Math.min(n+3,1))},token,request,'reconcile')));
     rows=[];
     for(const r of chunks){
      if(r.status==='fulfilled')rows.push(...r.value);
@@ -129,6 +129,20 @@ export async function sleepWeek(token,scopes,zone,now=new Date(),request=fetch){
      try{mapped.push(session(row.sleep))}catch(e){issue(e)}
     }
     if(sleepIssues.size&&!mapped.length)failed.push('sleep');
+    // Diagnostic only. Do not merge a raw session into the canonical result.
+    if(mapped.length&&!sleepIssues.has('http_429')){
+     try{
+      const raw=await read(stream,window,token,request);
+      for(const m of mapped){
+       const matches=raw.filter(r=>r?.sleep?.interval?.startTime===m.start&&r.sleep.interval.endTime===m.end);
+       if(matches.length!==1)continue;
+       try{
+        const prior=session(matches[0].sleep);
+        if(prior.date===m.date)m.listMinutes=prior.asleep;
+       }catch{/* No comparison for an invalid record. */}
+      }
+     }catch{/* Raw lookup is optional. Keep the reconciled result. */}
+    }
    }
    for(const d of days){
     const items=mapped.filter(m=>m.date===d.date);

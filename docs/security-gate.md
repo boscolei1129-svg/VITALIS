@@ -123,3 +123,7 @@ Weekly daily-vital charts use only the selected seven dates, retaining gaps. The
 The owner reported agreement of checked sleep durations with Google Health. This verifies the source comparison for those examples only. Stage intervals, completeness, other metrics and clinical accuracy are separate checks.
 
 The interactive chart uses elapsed milliseconds from source session start. It shows reported stage segments and overlays brief awakenings separately, without adjusting source totals. Empty space represents missing timing. Out-of-bounds, malformed or overlapping intervals suppress the affected layer only. No timeline is inferred from summary totals. The chart reader uses device time. Test with mocked sessions on three screen widths, including arrow navigation and partial records.
+
+## M2 · Sleep minute reconciliation
+
+A source comparison discrepancy reopened the blanket duration agreement claim. Use Google Health's reconciled sessions and prefer the provider's minutesAsleep field. Explicitly label stage-based fallback values. An optional list lookup compares only one exact matching interval and wake date. An ambiguous, missing or failed raw lookup cannot replace the reconciled total. The session comparison shows the source, available alternatives and signed difference locally. No tolerance, correction constant or manually entered duration changes a source value. Agreement of checked examples cannot establish general sensor accuracy.

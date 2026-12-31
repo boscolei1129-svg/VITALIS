@@ -3,7 +3,7 @@ import {series,compareMinutes} from './weekly-stats';
 import {useState} from 'react';
 import {backend} from './backend';
 import './sleep-week.css';
-type Night=TimelineData&{start:string;end:string;asleep:number;main:boolean;nap:boolean;stages:Record<string,number>};
+type Night=TimelineData&{start:string;end:string;asleep:number;minuteSource?:'summary'|'stages';listMinutes?:number;main:boolean;nap:boolean;stages:Record<string,number>};
 type Day={date:string;sessions:Night[];vitals:Record<string,number>;conflicts:string[]};
 type Week={days:Day[];failed:string[];sleepIssues?:string[];zone:string};
 const metrics=[['hrv','HRV','ms'],['rest','Resting HR','bpm'],['oxygen','Mean SpO₂','%'],['resp','Breathing','/min'],['temp','Skin temperature','°C']];
@@ -16,15 +16,23 @@ function primary(day:Day){
  const flagged=nights.filter(n=>n.main);
  return flagged.length===1?flagged[0]:nights.length===1?nights[0]:undefined;
 }
-function Compare({asleep}:{asleep:number}){
+function Compare({night}:{night:Night}){
+ const {asleep,minuteSource,listMinutes,stages}=night;
+ const stageSum=['LIGHT','DEEP','REM'].every(k=>Number.isInteger(stages[k]))?stages.LIGHT+stages.DEEP+stages.REM:stages.ASLEEP;
+ const source=minuteSource==='summary'?'Google reconciled total':minuteSource==='stages'?'Calculated from stages':'Session total';
  const [hours,h]=useState(''),[minutes,m]=useState('');
  const delta=compareMinutes(asleep,hours,minutes);
  return <details className="compare"><summary>Compare with Google Health</summary>
+ <p>{source} · {asleep} min</p>
+ {minuteSource&&<p>{listMinutes===undefined?'No unique raw session available to compare.':listMinutes===asleep?'Raw and reconciled durations agree.':'Raw session · '+listMinutes+' min'}</p>}
+ {minuteSource==='summary'&&stageSum!==undefined&&<p>Sleep stages combined · {stageSum} min</p>}
  <p>Enter the time asleep for this same session. Use the sleep total excluding awake time. This check stays on your device.</p>
  <div><label>Hours<input inputMode="numeric" autoComplete="off" maxLength={2} value={hours} onChange={e=>h(e.target.value)}/></label>
  <label>Minutes<input inputMode="numeric" autoComplete="off" maxLength={2} value={minutes} onChange={e=>m(e.target.value)}/></label>
  <button className="text-btn" onClick={()=>{h('');m('')}}>Reset</button></div>
- <p role="status">{hours&&minutes?(delta===null?'Enter a duration up to 24 hours with minutes from 0 to 59.':delta===0?'Time asleep matches to the minute.':'VITALIS shows '+Math.abs(delta)+' min '+(delta>0?'more.':'less.')):''}</p></details>
+ <p role="status">{hours&&minutes?(delta===null?'Enter a duration up to 24 hours with minutes from 0 to 59.':delta===0?'Time asleep matches to the minute.':'VITALIS shows '+Math.abs(delta)+' min '+(delta>0?'more.':'less.')):''}</p>
+ {delta!=null&&delta!==0&&<p>{listMinutes===asleep-delta?'Your entry matches the raw session.':stageSum===asleep-delta?'Your entry matches the combined stages.':'Check the same wake date and session after refreshing.'} The difference remains flagged.</p>}
+ </details>
 }
 function VitalTrend({days,index,pick}:{days:Day[];index:number;pick:(i:number)=>void}){
  const [metric,change]=useState(0);
@@ -87,9 +95,10 @@ export function SleepWeek(){
  {selected.sessions.map(n=><article key={n.start}>
  <div className="section-top"><strong>{n.nap?'Nap':n.main?'Main sleep':'Sleep session'}</strong><strong>{duration(n.asleep)} asleep</strong></div>
  <p>{clock(n.start)} – {clock(n.end)} · {week.zone}</p>
+ {n.minuteSource==='stages'&&<p>Time asleep calculated from stage totals. Google’s session total was unavailable.</p>}
  <Timeline night={n}/>
  {Object.entries(n.stages).map(([stage,value])=><div className="stage-row" key={stage}><span>{stage}</span><progress aria-label={stage} value={value} max={Math.max(1,...Object.values(n.stages))}/><span>{duration(value)}</span></div>)}
- {!Object.keys(n.stages).length&&<p>Stage breakdown unavailable</p>}<Compare asleep={n.asleep} key={n.start}/></article>)}</section>
+ {!Object.keys(n.stages).length&&<p>Stage breakdown unavailable</p>}<Compare night={n} key={n.start}/></article>)}</section>
  <VitalTrend days={week.days} index={index} pick={pick}/>
  <section className="panel"><h2>Daily vitals</h2><p>Google Health · {dateText(selected.date)}</p>
  {metrics.map(([key,name,unit])=><div key={key} className="metric"><span>{name}</span><strong>{selected.vitals[key]===undefined?'—':selected.vitals[key].toLocaleString('en-GB',{maximumFractionDigits:2})+' '+unit}</strong></div>)}
