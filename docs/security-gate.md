@@ -107,3 +107,7 @@ After owner MFA, open Sleep and choose Load my seven days. The server calculates
 Six bounded streams use existing read-only scopes. The service refreshes the existing connection under its lease and verifies the live owner session again before returning a projection. The app retains no measurements in database, browser storage or service worker. Leaving Sleep discards the view. Retry with Refresh to pick up corrections. Any failed or incomplete stream is withheld. Overlaps and conflicting daily values are flagged. Source comparison still requires a live owner session.
 
 The separate localhost overlap test uses two PostgreSQL clients, a disposable random schema and synthetic budgets. Install pg in a temporary tool directory and run a copy of scripts/overlap-check.mjs from the repository root with PGUSER, PGPORT and local authentication configured. Confirmed lock waits for database and archive limits and successful rollback release. This does not install a production writer.
+
+## Backup transfer rehearsal
+
+The automated mirror test wraps a disposable synthetic data key for a test recipient, copies only ciphertext, checks a separate receipt and restores after source removal using an encrypted private-key export. Repeated transfers are idempotent. Same-file aliases and damaged destinations fail closed. This test uses temporary local files. There is no live export scheduler, Windows agent, production key or authenticated receipt channel. The synthetic test key from the browser is unrelated and must never be reused for production.
