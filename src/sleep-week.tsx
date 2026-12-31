@@ -1,3 +1,4 @@
+import {mainNight,timing,shift} from './daily';
 import {Timeline,type TimelineData} from './timeline';
 import {series,compareMinutes,timedSleep,priorReference,updatedDates} from './weekly-stats';
 import {useState,useRef} from 'react';
@@ -5,16 +6,34 @@ import {backend} from './backend';
 import './sleep-week.css';
 type Night=TimelineData&{start:string;end:string;asleep:number;minuteSource?:'summary'|'stages';listMinutes?:number;main:boolean;nap:boolean;stages:Record<string,number>};
 type Day={date:string;sessions:Night[];vitals:Record<string,number>;conflicts:string[]};
-type Week={days:Day[];failed:string[];sleepIssues?:string[];zone:string};
+export type Week={days:Day[];failed:string[];sleepIssues?:string[];zone:string};
 const metrics=[['hrv','HRV','ms'],['rest','Resting HR','bpm'],['oxygen','Mean SpO₂','%'],['resp','Breathing','/min'],['temp','Skin temperature','°C']];
 const label=(key:string)=>metrics.find(m=>m[0]===key)?.[1]??'Sleep';
 const duration=(min:number)=>Math.floor(min/60)+'h '+(min%60)+'m';
 const dateText=(d:string,short=false)=>new Date(d+'T12:00Z').toLocaleDateString('en-GB',{timeZone:'UTC',weekday:'short',day:'numeric',month:short?undefined:'short'});
 const clock=(s:string)=>new Date(s).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-function primary(day:Day){
- const nights=day.sessions.filter(n=>!n.nap);
- const flagged=nights.filter(n=>n.main);
- return flagged.length===1?flagged[0]:nights.length===1?nights[0]:undefined;
+function primary(day:Day){return mainNight(day.sessions)}
+function Rhythm({days,zone}:{days:Day[];zone:string}){
+ const rows=days.map(primary);
+ const clockMinutes=(s:string)=>{
+  const d=new Date(s);return d.getHours()*60+d.getMinutes()+d.getSeconds()/60;
+ };
+ return <details className="panel coverage"><summary>Sleep timing consistency</summary>
+ <p>Average change between consecutive main sessions, in {zone}. Smaller shifts mean more consistent timing in this window.</p>
+ {(['start','end'] as const).map(k=>{
+  const result=shift(rows.map(n=>n?clockMinutes(n[k]):undefined));
+  return <div className="metric" key={k}><span>{k==='start'?'Session start':'Wake time'} · {result.pairs} pairs</span><strong>{result.mean===null?'—':result.mean+' min'}</strong></div>
+ })}
+ <p>Requires two adjacent-date pairs. Gaps and naps are excluded. Clock changes and travel may affect the result.</p></details>
+}
+function SessionFacts({night}:{night:Night}){
+ const info=timing(night);
+ if(!info)return null;
+ return <><div className="sleep-facts">
+ <div><span>Session length</span><strong>{duration(Math.round(info.elapsed))}</strong></div>
+ <div><span>Midpoint</span><strong>{clock(info.midpoint)}</strong></div>
+ <div><span>Efficiency*</span><strong>{info.efficiency===null?'—':info.efficiency+'%'}</strong></div>
+ </div><p>*Time asleep divided by the recorded session length. This estimate uses session boundaries as a proxy for time in bed.</p></>;
 }
 function Compare({night}:{night:Night}){
  const {asleep,minuteSource,listMinutes,stages}=night;
@@ -141,6 +160,7 @@ export function SleepWeek(){
  })}</div>
  {!unavailable&&<p>One main or unambiguous non-nap session per wake date. Missing nights are excluded. Today may still change.</p>}
  {week.failed.some(x=>x!=='sleep')&&<p role="status">Couldn’t verify {week.failed.filter(x=>x!=='sleep').map(label).join(', ')}. Refresh to retry.</p>}</section>
+ {!unavailable&&<Rhythm days={week.days} zone={week.zone}/>}
  <Coverage week={week} index={index} pick={pick}/>
  <section className="panel" key={revision}><h2>{dateText(selected.date)}</h2>
  {!unavailable&&totals&&<><p>Main sleep · Compared with earlier dates in this week</p><Reference values={totals} index={index} unit="min"/></>}
@@ -151,7 +171,7 @@ export function SleepWeek(){
  <div className="section-top"><strong>{n.nap?'Nap':n.main?'Main sleep':'Sleep session'}</strong><strong>{duration(n.asleep)} asleep</strong></div>
  <p>{clock(n.start)} – {clock(n.end)} · {week.zone}</p>
  {n.minuteSource==='stages'&&<p>Time asleep calculated from stage totals. Google’s session total was unavailable.</p>}
- <Timeline night={n}/>
+ <SessionFacts night={n}/><Timeline night={n}/>
  {Object.entries(n.stages).map(([stage,value])=><div className="stage-row" key={stage}><span>{stage}</span><progress aria-label={stage} value={value} max={Math.max(1,...Object.values(n.stages))}/><span>{duration(value)}</span></div>)}
  {!Object.keys(n.stages).length&&<p>Stage breakdown unavailable</p>}<Compare night={n} key={n.start}/></article>)}</section>
  <VitalTrend days={week.days} index={index} pick={pick}/>

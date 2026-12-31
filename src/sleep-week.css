@@ -46,3 +46,7 @@
 .coverage-map button[aria-pressed=true]{border-radius:8px 8px 0 0;color:var(--brand);font-weight:bold}
 .coverage-line span[data-state=Available]{color:var(--green)}
 .coverage-line span:is([data-state=Conflict],[data-state=Failed]){font-weight:bold;color:var(--text)}
+.sleep-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:16px 0 8px}
+.sleep-facts>div{display:flex;flex-direction:column;justify-content:space-between;background:var(--elevated);padding:10px;border-radius:12px;gap:6px}
+.sleep-facts span{color:var(--muted);font-size:.74rem}
+.sleep-facts strong{font-size:clamp(.85rem,3vw,1.2rem)}

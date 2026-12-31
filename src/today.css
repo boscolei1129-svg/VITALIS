@@ -1,0 +1,29 @@
+.daily .hero{background:radial-gradient(ellipse at 18% 25%,#9472ff15,transparent 56%),radial-gradient(ellipse at 88% 20%,#3a98ff12,transparent 45%),var(--surface)}
+.daily .ring-value{font-size:clamp(17px,4vw,34px);letter-spacing:-.04em}
+.daily .ring{min-width:0;width:100%;max-width:145px}
+.daily .ring-card{grid-template-columns:minmax(0,1fr);min-width:0}
+.daily-actions,.read-info,.choices,.ratings,.daily-row{display:flex;align-items:center;gap:8px}
+.daily-actions,.read-info,.daily-row{justify-content:space-between}
+.daily-actions,.read-info,.choices{flex-wrap:wrap}
+.daily-actions,.prompt-options{margin-top:16px}
+.daily .small,.read-info,.daily .panel p,.morning p,.scale,.daily-row small{color:var(--muted);line-height:1.55;font-size:.82rem;margin:9px 0;overflow-wrap:anywhere}
+.daily-row{border-top:1px solid var(--border);font-size:.88rem;margin-top:12px;padding-top:12px}
+.daily-row strong{white-space:nowrap}
+.daily-row small{display:block;margin:2px 0}
+.daily summary{cursor:pointer;font-weight:600;padding:6px 0}
+.daily .panel details{margin-top:10px}
+.daily .panel label,.morning label{display:block;margin:14px 0;font-size:.9rem}
+.daily .panel input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+.daily .panel input[type=time],.morning input,.morning textarea{font:inherit;color:var(--text);border:1px solid var(--border);background:var(--elevated);border-radius:10px;padding:10px}
+.daily .panel input[type=time]{width:auto}
+.morning{width:min(490px,94vw);padding:22px;border-radius:22px;border:1px solid var(--border);background:var(--surface);color:var(--text);max-height:88dvh;overscroll-behavior:contain}
+.morning::backdrop{background:#060d1caa;backdrop-filter:blur(7px)}
+.morning h2{font-size:1.6rem}
+.morning fieldset{min-width:0;margin:16px 0;border:none;border-top:1px solid var(--border);padding:12px 0 0}
+.morning legend{font-size:.92rem;font-weight:600;padding-right:10px}
+.choices button,.ratings button{background:var(--elevated);color:var(--text);min-height:44px;border:1px solid var(--border);border-radius:12px;font-size:.84rem;padding:8px 12px}
+.ratings button{flex:1;font-weight:600;min-width:0}
+.choices button[aria-pressed=true],.ratings button[aria-pressed=true]{background:var(--brand);color:#07132c;border-color:transparent}
+.morning input,.morning textarea,.morning .primary{display:block;width:100%;margin:8px 0;font-size:16px}
+.daily .date-controls svg{width:17px}
+@media(max-width:480px){.daily .heading{flex-wrap:wrap;gap:8px}.daily .date-controls{gap:3px}.daily h2{font-size:1rem}.daily .text-btn{font-size:.8rem}.morning{padding:16px}.daily .ring-card>span{font-size:10px}}

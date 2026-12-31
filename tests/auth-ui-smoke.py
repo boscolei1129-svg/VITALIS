@@ -1,5 +1,5 @@
 """Optional browser smoke test against synthetic intercepted Auth/REST only. Build the connected app first. Requires Python Playwright."""
-import json,base64,time,threading,functools,os
+import datetime,json,base64,time,threading,functools,os
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -17,7 +17,9 @@ def enc(x):return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstr
 def token(aal):return enc({'alg':'HS256','typ':'JWT'})+'.'+enc({'sub':uid,'role':'authenticated','aal':aal,'iat':int(time.time()),'exp':int(time.time())+3600,'amr':[{'method':'password','timestamp':int(time.time())}]})+'.'+('A'*43)
 with sync_playwright() as pw:
  browser=pw.chromium.launch(executable_path=os.environ.get('VITALIS_CHROMIUM_EXECUTABLE') or None,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
- context=browser.new_context(viewport={'width':int(os.environ.get('VITALIS_TEST_WIDTH','390')),'height':844},service_workers='block')
+ offset=(8-datetime.datetime.now(datetime.timezone.utc).hour+11)%24-11
+ zone='Etc/GMT'+format(-offset,'+d') if offset else 'UTC'
+ context=browser.new_context(timezone_id=zone,viewport={'width':int(os.environ.get('VITALIS_TEST_WIDTH','390')),'height':844},service_workers='block')
  state={'verified':False,'pending':False,'owner':True,'aal':'aal1','owner_reads':0}
  def user():
   result={'id':uid,'aud':'authenticated','role':'authenticated','email':fake_email,'email_confirmed_at':'2026-01-01T00:00:00Z','created_at':'2026-01-01T00:00:00Z','app_metadata':{'provider':'email','providers':['email']},'user_metadata':{},'factors':[{'id':fid,'friendly_name':'VITALIS','factor_type':'totp','status':'verified' if state['verified'] else 'unverified','created_at':'2026-01-01T00:00:00Z','updated_at':'2026-01-01T00:00:00Z'}] if state['verified'] or state['pending'] else []}
@@ -62,16 +64,20 @@ with sync_playwright() as pw:
     assert request.post_data_json.get('zone')
     if state.get('denied_week'):return respond({'error':'Owner MFA required'},401)
     days=[dict(date=f'2026-12-{i}',vitals={},conflicts=[],sessions=[]) for i in range(25,32)]
-    if state.get('sleep_failed'):return respond(dict(zone='UTC',days=days,failed=['sleep'],sleepIssues=['summary']))
+    if state.get('today_test'):
+     for j,day in enumerate(days):
+      day['date']=(datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=offset))).date()-datetime.timedelta(days=6-j)).isoformat()
+    if state.get('sleep_failed'):return respond(dict(zone=request.post_data_json['zone'],days=days,failed=['sleep'],sleepIssues=['summary']))
     days[1]['vitals']={'hrv':42.5}
     days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,minuteSource='summary',listMinutes=430,segments=[[0,600000,'LIGHT'],[600000,800000,'REM'],[1000000,28800000,'DEEP']],brief=[[20000,30000,'BRIEF']],stages={'REM':90,'LIGHT':270,'DEEP':71})])
+    if state.get('today_test') and state.get('today_changed'):days[-1]['vitals']['rest']=59
     if state.get('full_stages'):
      days[-1]['sessions'][0]['segments']=[[0,25890000,'LIGHT'],[25890000,28800000,'AWAKE']]
      for i in range(3):
       days[i]['vitals']={'hrv':40+i}
      if state.get('corrected'):days[1]['vitals']['hrv']=55
-     return respond(dict(zone='UTC',days=days,failed=[]))
-    return respond(dict(zone='UTC',days=days,failed=['oxygen']))
+     return respond(dict(zone=request.post_data_json['zone'],days=days,failed=[]))
+    return respond(dict(zone=request.post_data_json['zone'],days=days,failed=['oxygen']))
    if action=='synthetic_export':
     fixture=''.join(json.dumps(dict(synthetic=True,sequence=i,value=(i*17)%113,time=1700000000+i*60),separators=(',',':'))+chr(10) for i in range(10000))
     return route.fulfill(status=200,headers={'access-control-allow-origin':'*','content-type':'text/plain; charset=utf-8'},body=fixture)
@@ -104,9 +110,56 @@ with sync_playwright() as pw:
  page.get_by_label('Authentication code').fill('123456')
  page.get_by_role('button',name='Verify',exact=True).click();wait_text('Private session · live ingestion disabled')
  assert state['owner_reads']>=1
- page.locator('button:visible').filter(has_text='Sleep').first.click()
+ page.get_by_role('dialog').wait_for(timeout=11000)
+ assert page.locator('.ratings [aria-pressed=true]').count()==0
+ page.get_by_role('button',name='Skip today').click()
+ state['today_test']=True
+ page.get_by_role('button',name='Load sleep & vitals').click()
+ wait_text('Main sleep lasted 7h 11m')
+ state['today_changed']=True
+ page.get_by_role('button',name='Refresh readings').click()
+ wait_text('First read')
+ wait_text('59 bpm')
+ page.get_by_role('button',name='First read').click()
+ assert '59 bpm' not in page.locator('.daily').inner_text()
+ page.get_by_role('button',name='Latest').click()
+ wait_text('59 bpm')
+ print('PASS automatic morning prompt, skip, original and latest snapshots')
+ page.get_by_role('button',name='Previous day').click()
+ wait_text('No verified main sleep')
+ page.get_by_role('button',name='Next day').click()
+ wait_text('Main sleep lasted 7h 11m')
+ if not page.get_by_role('dialog').is_visible():page.get_by_role('button',name='Morning check-in').click()
+ wait_text('How are you feeling?')
+ assert page.locator('.ratings [aria-pressed=true]').count()==0
+ page.get_by_role('button',name='Study',exact=True).click()
+ page.get_by_role('button',name='Study readiness 3 of 5').click()
+ page.get_by_role('button',name='Daily readiness 4 of 5').click()
+ page.get_by_role('button',name='Perceived stress 2 of 5').click()
+ page.get_by_role('button',name='Detailed',exact=True).click()
+ page.get_by_label('Private note').fill('fixture-not-for-storage')
+ assert page.evaluate('document.querySelector("dialog").scrollWidth<=document.querySelector("dialog").clientWidth')
+ page.get_by_role('button',name='Save for this session').click()
+ wait_text('readiness 4/5 and stress 2/5')
+ assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ page.get_by_role('button',name='Edit check-in').click()
+ page.get_by_role('button',name='Daily readiness 4 of 5').click()
+ page.get_by_role('button',name='Save for this session').click()
+ wait_text('Entry 2')
+ assert page.locator('.daily .ring-value').nth(1).inner_text().startswith('—')
+ assert page.evaluate('localStorage.length+sessionStorage.length')==0
+ page.get_by_role('button',name='Clear this day’s entries').click()
+ page.get_by_role('button',name='Clear readings').click()
+ assert 'fixture-not-for-storage' not in page.content()
+ print('PASS Today, missing and cleared ratings, session revisions, study context and daily navigation')
+ state['today_test']=False
+ page.locator('nav button:visible').filter(has_text='Sleep').first.click()
  page.get_by_role('button',name='Load my seven days').click()
  wait_text('7h 11m asleep')
+ wait_text('89.8%')
+ page.locator('.coverage summary').first.click()
+ wait_text('Session start · 0 pairs')
+ page.locator('.coverage summary').first.click()
  wait_text('46.5 ms')
  wait_text('Median 44.5 ms')
  inspector=page.get_by_role('slider',name='Inspect sleep stages')
@@ -155,7 +208,7 @@ with sync_playwright() as pw:
  page.get_by_label('Minutes',exact=True).fill('12')
  wait_text('Your entry matches the timeline rounded')
  wait_text('+5.5 ms vs earlier median')
- page.locator('.coverage summary').click()
+ page.locator('.coverage summary').last.click()
  page.locator('.coverage-map button').nth(1).click()
  wait_text('No verified sleep session')
  state['corrected']=True
@@ -170,7 +223,7 @@ with sync_playwright() as pw:
  assert '55 ms' not in page.content()
  print('PASS history correction, prior median, coverage selection and session denial')
  assert page.evaluate('localStorage.length+sessionStorage.length')==0
- page.locator('button:visible').filter(has_text='Today').first.click()
+ page.locator('nav button:visible').filter(has_text='Today').first.click()
  print('PASS private sleep week, gaps, clear and navigation')
  assert page.get_by_text('Awaiting your rhythm',exact=True).is_visible()
  assert not page.get_by_text('Synthetic preview — not your health data').is_visible()
