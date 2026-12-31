@@ -54,11 +54,13 @@ export async function unpack(file:Blob,key:CryptoKey):Promise<Copy>{
  if(copy.id!==await fingerprint(copy.week)||new Date(copy.time).toISOString()!==copy.time)throw Error('integrity');
  return copy;
 }
-export async function persist(folder:FileSystemDirectoryHandle,file:Blob,key:CryptoKey,copy:Copy){
+export async function persist(folder:FileSystemDirectoryHandle,file:Blob,key:CryptoKey,copy:Copy,stage:(value:string)=>void=()=>{}){
+ stage('write');
  const entry=await folder.getFileHandle('vitalis-'+crypto.randomUUID()+'.vweek',{create:true});
  if((await entry.getFile()).size)throw Error('existing');
  const out=await entry.createWritable();
  try{await out.write(file);await out.close()}catch(e){await out.abort().catch(()=>{});throw e}
+ stage('readback');
  const check=await unpack(await entry.getFile(),key);
  if(JSON.stringify(check)!==JSON.stringify(copy))throw Error('readback');
  return {check,entry};

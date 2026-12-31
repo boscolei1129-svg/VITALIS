@@ -95,7 +95,10 @@ with sync_playwright() as pw:
   if req.startswith('https://epmjdxoqcoefatsufioi.supabase.co/'):return mock(route)
   return route.abort()
  context.route('**/*',restrict)
- context.add_init_script('''window.showDirectoryPicker=async()=>navigator.storage.getDirectory();
+ context.add_init_script('''window.showDirectoryPicker=async()=>{
+ if(window.pickerError)throw new DOMException('fixture',window.pickerError);
+ if(window.failWrite)return {getFileHandle:async()=>{throw new DOMException('fixture','QuotaExceededError')}};
+ return navigator.storage.getDirectory()};
  const schedule=window.setInterval.bind(window);
  window.setInterval=(f,ms,...args)=>{if(ms===21600000)window.testTick=f;return schedule(f,ms,...args)};''')
  page=context.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -279,8 +282,19 @@ with sync_playwright() as pw:
   page.get_by_label('Open weekly key').set_input_files(Path(folder)/'test.vkey')
   page.get_by_label('Restore weekly file').set_input_files(Path(folder)/'test.vweek')
   wait_text('Saved copy verified and restored')
+  start=page.get_by_role('button',name='Choose folder and start')
+  for code,notice in [('AbortError','No folder selected'),('NotAllowedError','Folder access unavailable')]:
+   page.evaluate('v=>window.pickerError=v',code)
+   start.click();wait_text(notice)
+   wait_text('Restore verified')
+  page.evaluate('window.pickerError=null;window.failWrite=true')
+  start.click();wait_text('Insufficient space')
+  page.evaluate('window.failWrite=false')
+  state['denied_week']=True
   page.get_by_role('button',name='Choose folder and start').click()
   wait_text('Encrypted copy written and restored')
+  state['denied_week']=False
+  print('PASS cancel, denied folder, full disk and offline first copy')
   page.get_by_role('button',name='Check for changes now').click()
   wait_text('No duplicate written')
   state['corrected']=True
