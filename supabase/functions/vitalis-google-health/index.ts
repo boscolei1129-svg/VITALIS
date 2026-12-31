@@ -1,6 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {OAuth2Client,CodeChallengeMethod} from 'google-auth-library';
-import {storageSample,makeArchive,restoreArchive} from './probes.mjs';
+import {storageSample,makeArchive,restoreArchive,reconciliationProbe} from './probes.mjs';
 import {digest,randomState,makeKeys,seal,unseal,identityTag} from './crypto.ts';
 const APP='https://boscolei1129-svg.github.io/VITALIS/';
 const ORIGIN='https://boscolei1129-svg.github.io';
@@ -69,6 +69,43 @@ async function save(admin:Admin,p:{owner:string;session:string;tag:string;cipher
  const r=await admin.rpc('vitalis_google_save',{p_owner:p.owner,p_session:p.session,p_identity_tag:p.tag,p_token_cipher:p.cipher,p_scopes:p.scopes,p_refresh_expires_at:p.expiry,p_expected_cipher:p.expected??null});
  return !r.error&&r.data===true;
 }
+async function acquireManual(admin:Admin,owner:string,session:string){
+ const r=await admin.rpc('vitalis_refresh_lease',{p_owner:owner,p_session:session});
+ if(r.error||!uuid(r.data))return null;return r.data;
+}
+async function releaseManual(admin:Admin,lease:string){await admin.rpc('vitalis_refresh_release',{p_lease:lease})}
+async function scheduledProbe(req:Request){
+ const auth=req.headers.get('authorization')??'';
+ if(req.method!=='POST'||!/^Bearer [a-f0-9]{64}$/.test(auth))return reply('Not permitted',401);
+ const size=Number(req.headers.get('content-length')??'0');
+ if(size>128)return reply('Not permitted',400);
+ const c=configuration();if(!c)return reply('Unavailable',503);
+ const {admin}=clients();
+ const claimed=await admin.rpc('vitalis_reconcile_claim',{p_ticket_hash:await digest(auth.slice(7))});
+ const current=Array.isArray(claimed.data)?claimed.data[0]:null;
+ if(claimed.error)return reply('Unavailable',503);
+ if(!current||!uuid(current.job_id)||!uuid(current.owner_id))return reply('Not permitted',401);
+ let state='failed',sleepState='not_run',stepsState='not_run';
+ try{
+  const keys=await makeKeys(c.key);
+  const credential=JSON.parse(await unseal(keys,current.token_cipher,tokenAAD(current.owner_id)));
+  if(typeof credential.refresh_token!=='string'||typeof credential.health_user_id!=='string')throw Error('credential');
+  const client=oauth(c);client.setCredentials({refresh_token:credential.refresh_token});
+  const refreshed=await client.refreshAccessToken();
+  const id=await healthIdentity(client),tag=await identityTag(keys,id);
+  if(id!==credential.health_user_id||tag!==current.identity_tag||!refreshed.credentials.access_token)throw Error('identity');
+  const scopes=refreshed.credentials.scope?grants(refreshed.credentials.scope):current.scopes;
+  if(!Array.isArray(scopes)||!scopes.length)throw Error('scope');
+  const cipher=await seal(keys,JSON.stringify({refresh_token:refreshed.credentials.refresh_token??credential.refresh_token,health_user_id:id}),tokenAAD(current.owner_id));
+  const saved=await admin.rpc('vitalis_reconcile_refresh',{p_job:current.job_id,p_owner:current.owner_id,p_tag:tag,p_expected:current.token_cipher,p_cipher:cipher,p_scopes:scopes});
+  if(saved.error||saved.data!==true)throw Error('concurrent refresh');
+  const outcome=await reconciliationProbe(refreshed.credentials.access_token,scopes);
+  state=outcome.state;sleepState=outcome.sleepState;stepsState=outcome.stepsState;
+ }catch{/* no provider details, records, token, or identity logged */}
+ const finished=await admin.rpc('vitalis_reconcile_finish',{p_job:current.job_id,p_sleep:sleepState,p_steps:stepsState,p_state:state});
+ // Return no diagnostic details through pg_net. Owner-only status RPC holds categories.
+ return finished.error||finished.data!==true||state==='failed'?reply('Probe failed',503):new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+}
 async function callback(url:URL){
  // Unauthenticated GET callback is intentionally limited to one-time, session-bound state.
  const state=url.searchParams.get('state');
@@ -82,6 +119,8 @@ async function callback(url:URL){
  const code=url.searchParams.get('code');
  if(url.searchParams.has('error')||!code||code.length>4096)return redirect();
  const verifier=await unseal(keys,pending.verifier_cipher,verifierAAD(pending.owner_id,pending.session_id,stateHash));
+ const lease=await acquireManual(admin,pending.owner_id,pending.session_id);if(!lease)return reply('Connection maintenance in progress. Return to VITALIS and retry.',409);
+ try{
  const client=oauth(c);
  const {tokens,res}=await client.getToken({code,codeVerifier:verifier,redirect_uri:CALLBACK});
  const allowed=grants(tokens.scope);const refresh=tokens.refresh_token;
@@ -100,10 +139,12 @@ async function callback(url:URL){
  const expiry=expiration((res?.data as Record<string,unknown>|undefined)?.refresh_token_expires_in);
  if(!await save(admin,{owner:pending.owner_id,session:pending.session_id,tag,cipher,scopes:finalScopes,expiry}))return reply('Authorization could not be saved. Confirm your VITALIS session and account.');
  return redirect();
+ }finally{await releaseManual(admin,lease)}
 }
 Deno.serve(async(req)=>{
  try{
   const url=new URL(req.url);
+  if(url.pathname.endsWith('/vitalis-google-health/reconcile-probe'))return await scheduledProbe(req);
   if(req.method==='GET'&&url.pathname.endsWith('/vitalis-google-health/callback'))return await callback(url);
   if(req.method==='OPTIONS'&&req.headers.get('origin')===ORIGIN)return new Response(null,{status:204,headers});
   if(req.method!=='POST'||req.headers.get('origin')!==ORIGIN)return json({error:'Not permitted'},403);
@@ -115,7 +156,8 @@ Deno.serve(async(req)=>{
    if(!c)return json({configured:false,connected:false,ingestion_enabled:false});
    const current=await load(owner.admin,owner.owner,owner.session);
    const webhook=await owner.admin.rpc('vitalis_webhook_status');
-   return json({webhook_delivery:webhook.error?null:webhook.data?.[0]??null,configured:true,connected:!!current,scopes:current?.scopes??[],verified_at:current?.verified_at??null,refresh_expires_at:current?.refresh_expires_at??null,ingestion_enabled:false});
+   const scheduled=await owner.admin.rpc('vitalis_reconcile_status');
+   return json({scheduled_reconciliation:scheduled.error?null:scheduled.data?.[0]??null,webhook_delivery:webhook.error?null:webhook.data?.[0]??null,configured:true,connected:!!current,scopes:current?.scopes??[],verified_at:current?.verified_at??null,refresh_expires_at:current?.refresh_expires_at??null,ingestion_enabled:false});
   }
   if(!c)return json({error:'Google Health not configured'},503);
   const keys=await makeKeys(c.key);
@@ -130,6 +172,8 @@ Deno.serve(async(req)=>{
    return json({authorization_url,expires_in:600});
   }
   if(action==='refresh_probe'||action==='storage_sample'){
+   const lease=await acquireManual(owner.admin,owner.owner,owner.session);if(!lease)return json({error:'Connection maintenance in progress; retry shortly'},409);
+   try{
    const current=await load(owner.admin,owner.owner,owner.session);if(!current)return json({error:'No active connection'},409);
    const credential=JSON.parse(await unseal(keys,current.token_cipher,tokenAAD(owner.owner)));
    if(typeof credential.refresh_token!=='string'||typeof credential.health_user_id!=='string')throw Error('credential');
@@ -147,6 +191,7 @@ Deno.serve(async(req)=>{
     return json(await storageSample(refreshed.credentials.access_token,scopes));
    }
    return json({verified:true,ingestion_enabled:false});
+   }finally{await releaseManual(owner.admin,lease)}
   }
   if(action==='archive_upload'||action==='archive_restore'){
    const bucket='vitalis-m1-probes',path='synthetic/restore-v1.json';

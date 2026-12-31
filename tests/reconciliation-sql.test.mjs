@@ -1,0 +1,40 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {PGlite} from '@electric-sql/pglite';
+const owner='11111111-1111-4111-8111-111111111111',session='22222222-2222-4222-8222-222222222222';
+test('reconciliation ticket is one-use, gate defaults off, owner lease prevents overlap and completion requires refresh',async()=>{
+ const db=new PGlite();
+ try{
+ await db.exec(`create role anon nologin;create role authenticated nologin;create role service_role nologin bypassrls;
+ create schema auth;create table auth.users(id uuid primary key);create table auth.sessions(id uuid,user_id uuid,aal text,not_after timestamptz);create table auth.mfa_factors(user_id uuid,status text,factor_type text);
+ create function auth.jwt() returns jsonb language sql stable as $$select '{}'::jsonb$$;create function auth.uid() returns uuid language sql stable as $$select null::uuid$$;
+ create schema net;create table net.synthetic_queue(id bigint generated always as identity,headers jsonb);
+ create function net.http_post(url text,body jsonb,headers jsonb,timeout_milliseconds integer) returns bigint language sql as $$insert into net.synthetic_queue(headers) values(headers) returning id$$;`);
+ await db.exec(fs.readFileSync('supabase/schema/foundation.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/schema/google-oauth-probe.sql','utf8'));
+ await db.exec(fs.readFileSync('supabase/schema/reconciliation-probe.sql','utf8').replace('create extension if not exists pg_net with schema extensions;',''));
+ await db.query('insert into auth.users values($1)',[owner]);await db.query('insert into public.app_owner(user_id) values($1)',[owner]);
+ await db.query("insert into auth.sessions values($1,$2,'aal2',null)",[session,owner]);await db.query("insert into auth.mfa_factors values($1,'verified','totp')",[owner]);
+ const token='x'.repeat(40),tag='a'.repeat(64),scope=['https://www.googleapis.com/auth/googlehealth.sleep.readonly'];
+ await db.query('insert into vitalis_private.google_oauth_connection(owner_id,identity_tag,token_cipher,scopes) values($1,$2,$3,$4)',[owner,tag,token,scope]);
+ const scalar=async(q,p=[])=>Object.values((await db.query(q,p)).rows[0])[0];
+ assert.equal(await scalar('select vitalis_private.dispatch_reconciliation_probe()'),false);
+ await db.exec('update vitalis_private.reconciliation_probe set enabled=true');
+ const lease=await scalar('select public.vitalis_refresh_lease($1,$2)',[owner,session]);assert.ok(lease);
+ assert.equal(await scalar('select vitalis_private.dispatch_reconciliation_probe()'),false);
+ assert.equal(await scalar('select public.vitalis_refresh_release($1)',[lease]),true);
+ assert.equal(await scalar('select vitalis_private.dispatch_reconciliation_probe()'),true);
+ const digest=await scalar("select encode(sha256(convert_to(substring(headers->>'Authorization' from 8),'UTF8')),'hex') from net.synthetic_queue");
+ assert.equal((await db.query('select * from public.vitalis_reconcile_claim($1)',['b'.repeat(64)])).rows.length,0);
+ const row=(await db.query('select * from public.vitalis_reconcile_claim($1)',[digest])).rows[0];assert.equal(row.token_cipher,token);
+ assert.equal((await db.query('select * from public.vitalis_reconcile_claim($1)',[digest])).rows.length,0);
+ assert.equal(await scalar('select public.vitalis_refresh_lease($1,$2)',[owner,session]),null);
+ assert.equal(await scalar("select public.vitalis_reconcile_finish($1,'complete_data','complete_data','complete')",[row.job_id]),false);
+ assert.equal(await scalar('select public.vitalis_reconcile_refresh($1,$2,$3,$4,$5,$6)',[row.job_id,owner,tag,'wrong','y'.repeat(40),scope]),false);
+ assert.equal(await scalar('select public.vitalis_reconcile_refresh($1,$2,$3,$4,$5,$6)',[row.job_id,owner,tag,token,'y'.repeat(40),scope]),true);
+ assert.equal(await scalar("select public.vitalis_reconcile_finish($1,'complete_data','complete_empty','complete')",[row.job_id]),true);
+ assert.equal(await scalar('select complete_runs from vitalis_private.reconciliation_probe'),1);
+ assert.equal(await scalar('select vitalis_private.dispatch_reconciliation_probe()'),false);
+ assert.equal(await scalar("select has_function_privilege('anon','public.vitalis_reconcile_claim(text)','execute')"),false);
+ assert.equal(await scalar("select has_function_privilege('authenticated','public.vitalis_reconcile_status()','execute')"),false);
+ assert.equal(await scalar('select ingest_enabled from vitalis_private.integration_control'),false);
+ }finally{await db.close()}
+});

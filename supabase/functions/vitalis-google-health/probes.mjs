@@ -72,3 +72,15 @@ export function restoreArchive(input,root){
  const expected=source();if(raw.length!==manifest.bytes||sha(raw)!==manifest.sha256||raw.length!==expected.length||!timingSafeEqual(raw,expected))throw Error('not exact');
  return {verified:true,source_bytes:raw.length,archive_bytes:input.length,record_count:10000};
 }
+
+// Scheduled M1 diagnostics: one completed UTC day (civil dates for sleep).
+// Keep only categorical outcome, never counts, values, payloads or page tokens.
+export async function reconciliationProbe(token,scopes,now=new Date(),request=fetch){
+ const end=new Date(now);end.setUTCHours(0,0,0,0);const start=new Date(end.getTime()-86400000);
+ const window={start:start.toISOString(),end:end.toISOString(),days:1};
+ const outcome=r=>r.state==='complete'?(r.count?'complete_data':'complete_empty'):r.state==='scope_missing'?'scope_missing':['page_limit','cursor_invalid'].includes(r.state)?'incomplete':'request_failed';
+ const [sleep,steps]=await Promise.all(['sleep','steps'].map(t=>sampleStream(streams.find(s=>s[0]===t),window,token,scopes,'reconcile',request)));
+ const sleepState=outcome(sleep),stepsState=outcome(steps);
+ const state=[sleepState,stepsState].every(s=>s.startsWith('complete_'))?'complete':'partial';
+ return {sleepState,stepsState,state};
+}
