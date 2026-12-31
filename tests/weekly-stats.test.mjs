@@ -20,3 +20,18 @@ test('stage time sums exact intervals before rounding once, omits awake and rest
 test('incomplete, mixed, unknown or overlapping primary stages never explain a mismatch',()=>{
  for(const s of [null,[],[[1,100,'LIGHT']],[[0,99,'LIGHT']],[[0,70,'REM'],[60,100,'DEEP']],[[0,100,'OTHER']],[[0,50,'LIGHT'],[50,100,'ASLEEP']]])assert.equal(timedSleep(100,s),null);
 });
+import {priorReference,updatedDates} from '../src/weekly-stats.ts';
+test('references use only earlier observations, ignore gaps and require three values',()=>{
+ const v=[1,undefined,3,5,7,99,200];
+ assert.deepEqual(priorReference(v,3),{count:2,median:null,delta:null});
+ assert.deepEqual(priorReference(v,4),{count:3,median:3,delta:4});
+ assert.deepEqual(priorReference(v,5),{count:4,median:4,delta:95});
+ assert.deepEqual(priorReference([0,1,2,undefined,0,0,0],3),{count:3,median:1,delta:null});
+ assert.throws(()=>priorReference(v,-1));
+});
+test('refresh compares shared dates only and ignores field order',()=>{
+ const d=(date,vitals={},sessions=[])=>({date,vitals,sessions,conflicts:[]});
+ const before=[d('a'),d('b',{a:1,b:2}),d('c',{},[1]),d('d',{rest:80})];
+ const after=[d('b',{b:2,a:1}),d('c',{},[2]),d('d',{rest:79}),d('e')];
+ assert.deepEqual(updatedDates(before,after),['c','d']);
+});

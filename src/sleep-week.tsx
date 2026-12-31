@@ -1,6 +1,6 @@
 import {Timeline,type TimelineData} from './timeline';
-import {series,compareMinutes,timedSleep} from './weekly-stats';
-import {useState} from 'react';
+import {series,compareMinutes,timedSleep,priorReference,updatedDates} from './weekly-stats';
+import {useState,useRef} from 'react';
 import {backend} from './backend';
 import './sleep-week.css';
 type Night=TimelineData&{start:string;end:string;asleep:number;minuteSource?:'summary'|'stages';listMinutes?:number;main:boolean;nap:boolean;stages:Record<string,number>};
@@ -42,6 +42,36 @@ function Compare({night}:{night:Night}){
  {delta!=null&&delta!==0&&<p>{finding} VITALIS keeps the original total.</p>}
  </details>
 }
+function Reference({values,index,unit}:{values:(number|undefined)[];index:number;unit:string}){
+ const {count,median,delta}=priorReference(values,index);
+ const fmt=(v:number)=>v.toLocaleString('en-GB',{maximumFractionDigits:2});
+ return <div className="prior">
+ <span>Earlier dates · {count} readings</span>
+ {median===null?<p>Needs at least three earlier readings in this week.</p>:<>
+ <strong>{delta===null?'No reading on this date':Math.abs(delta)<0.005?'At the earlier median':(delta>0?'+':'−')+fmt(Math.abs(delta))+' '+unit+' vs earlier median'}</strong>
+ <p>Earlier median · {fmt(median)} {unit}</p></>}
+ </div>
+}
+function Coverage({week,index,pick}:{week:Week;index:number;pick:(i:number)=>void}){
+ const streams=[['sleep','Main sleep'],...metrics];
+ function status(key:string,d:Day){
+  if(week.failed.includes(key))return 'Failed';
+  if(d.conflicts.includes(key))return 'Conflict';
+  if(key==='sleep'&&!primary(d)&&d.sessions.length)return 'No single main sleep';
+  return (key==='sleep'?!!primary(d):Number.isFinite(d.vitals[key]))?'Available':'Missing';
+ }
+ return <details className="panel coverage"><summary>Data coverage</summary>
+ <p>Select a column to inspect that date. Each mark represents one available daily value.</p>
+ <div className="coverage-map"><span/>
+ {week.days.map((d,i)=><button key={d.date} aria-label={'Inspect '+dateText(d.date)} aria-pressed={i===index} onClick={()=>pick(i)}>{d.date.slice(-2)}</button>)}
+ {streams.map(([key,name])=><div className="coverage-line" key={key}>
+ <span>{name}</span>{week.days.map((d,i)=>{
+ const state=status(key,d);
+ return <span role="img" key={d.date} aria-label={dateText(d.date)+' '+name+' '+state} data-active={i===index} data-state={state}>{state==='Available'?'●':state==='Failed'?'×':state==='Conflict'?'!':state==='Missing'?'–':'○'}</span>
+ })}</div>)}</div>
+ <p>● Available · – Missing · × Failed · ! Conflict · ○ No single main sleep</p>
+ </details>
+}
 function VitalTrend({days,index,pick}:{days:Day[];index:number;pick:(i:number)=>void}){
  const [metric,change]=useState(0);
  const [key,name,unit]=metrics[metric];
@@ -58,20 +88,33 @@ function VitalTrend({days,index,pick}:{days:Day[];index:number;pick:(i:number)=>
  {days.map((d,i)=><button key={d.date} aria-label={dateText(d.date)+' '+name+' '+(values[i]===undefined?'unavailable':format(values[i]))} aria-pressed={index===i} onClick={()=>pick(i)}>
  <span>{heights[i]===null?'—':<i style={{bottom:heights[i]+'%'}}/>}</span>{d.date.slice(-2)}</button>)}</div>
  <p>{median===null?'No values available':count<2?'One reading available':'Median '+format(median)} · {count} of 7 days</p>
+ <Reference values={values} index={index} unit={unit}/>
  {count>1&&<p>Range {format(Math.min(...values.filter(Number.isFinite)))} to {format(Math.max(...values.filter(Number.isFinite)))}. The scale adjusts to this week’s readings.</p>}</section>
 }
 export function SleepWeek(){
+ const epoch=useRef(0);
  const [week,setWeek]=useState<Week|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(false),[index,pick]=useState(6);
+ const [checked,setChecked]=useState(''),[changes,setChanges]=useState(''),[revision,setRevision]=useState(0);
  async function load(){
-  setBusy(true);setError(false);setWeek(null);
+  setBusy(true);setError(false);setChanges('');
+  const ticket=++epoch.current;
   try{
    if(!backend)throw Error();
    const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
    const {data,error}=await backend.functions.invoke<Week>('vitalis-google-health',{body:{action:'sleep_week',zone}});
-   if(error||!data||data.days.length!==7||data.failed.length===6)throw Error();
+   if(ticket!==epoch.current)return;
+   if(error){setWeek(null);throw Error()}
+   if(!data||data.days.length!==7||data.failed.length===6)throw Error();
    const latest=data.days.map(d=>d.sessions.length>0).lastIndexOf(true);
-   pick(latest<0?6:latest);setWeek(data);
-  }catch{setError(true)}finally{setBusy(false)}
+   const keep=data.days.findIndex(d=>d.date===week?.days[index].date);
+   const complete=(w:Week)=>!w.failed.length&&!w.sleepIssues?.length;
+   if(week&&week.zone===data.zone&&complete(week)&&complete(data)){
+    const dates=updatedDates(week.days,data.days);
+    setChanges(dates.length?'Updated dates · '+dates.map(d=>dateText(d)).join(', '):'No changes on shared dates.');
+   }else if(week)setChanges('History comparison unavailable for a partial read or zone change.');
+   setChecked(new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}));
+   setRevision(r=>r+1);pick(keep>=0?keep:latest<0?6:latest);setWeek(data);
+  }catch{if(ticket===epoch.current)setError(true)}finally{if(ticket===epoch.current)setBusy(false)}
  }
  const selected=week?.days[index];
  const totals=week?.days.map(d=>primary(d)?.asleep);
@@ -82,11 +125,12 @@ export function SleepWeek(){
  const peak=Math.max(480,...valid);
  return <div className="week">
  <div className="heading"><div><div className="eyebrow">GOOGLE HEALTH · READ ONLY</div><h1>Sleep</h1></div>
- {week&&<button className="text-btn" onClick={()=>{setWeek(null);setError(false)}}>Clear view</button>}</div>
+ {week&&<button className="text-btn" onClick={()=>{epoch.current++;setBusy(false);setWeek(null);setError(false)}}>Clear view</button>}</div>
  {!week?<section className="panel"><h2>Your last seven days</h2><p>See sleep stages and daily vitals through today. This view clears when you leave Sleep. VITALIS saves no measurements.</p>
  <button className="primary" disabled={busy} onClick={load}>{busy?'Reading Google Health…':'Load my seven days'}</button>
  {error&&<p role="alert">Couldn’t load this week. Check Google Health in Settings and try again after the current sync finishes.</p>}</section>
- :selected&&<><section className="panel"><div className="section-top"><div><h2>{unavailable?'Sleep unavailable':valid.length?duration(Math.round(valid.reduce((a,b)=>a+b,0)/valid.length)):'—'}</h2>{!unavailable&&<p>Mean sleep · {valid.length} of 7 nights</p>}</div><button className="text-btn" onClick={load}>Refresh</button></div>
+ :selected&&<><section className="panel"><div className="section-top"><div><h2>{unavailable?'Sleep unavailable':valid.length?duration(Math.round(valid.reduce((a,b)=>a+b,0)/valid.length)):'—'}</h2>{!unavailable&&<p>Mean sleep · {valid.length} of 7 nights</p>}</div><button className="text-btn" disabled={busy} onClick={load}>{busy?'Refreshing…':'Refresh'}</button></div>
+ <p role="status">Read at {checked} · {week.zone} {error?'· Refresh failed. Showing the previous view.':changes}</p>
  {(unavailable||issues.length>0)&&<p role="status">{unavailable?'The sleep request failed.':'Only verified sessions are shown.'} {problem} {issues.length>0&&<small>Check code · {issues.join(', ')}</small>}</p>}
  <div className="night-bars">{week.days.map((d,i)=>{
   const n=totals?.[i];
@@ -97,7 +141,10 @@ export function SleepWeek(){
  })}</div>
  {!unavailable&&<p>One main or unambiguous non-nap session per wake date. Missing nights are excluded. Today may still change.</p>}
  {week.failed.some(x=>x!=='sleep')&&<p role="status">Couldn’t verify {week.failed.filter(x=>x!=='sleep').map(label).join(', ')}. Refresh to retry.</p>}</section>
- <section className="panel"><h2>{dateText(selected.date)}</h2>
+ <Coverage week={week} index={index} pick={pick}/>
+ <section className="panel" key={revision}><h2>{dateText(selected.date)}</h2>
+ {!unavailable&&totals&&<><p>Main sleep · Compared with earlier dates in this week</p><Reference values={totals} index={index} unit="min"/></>}
+ {selected.sessions.some(n=>n.nap)&&<p>Naps · {duration(selected.sessions.filter(n=>n.nap).reduce((sum,n)=>sum+n.asleep,0))} · Excluded from main sleep</p>}
  {selected.conflicts.length>0&&<p>Conflicting records withheld for {selected.conflicts.map(label).join(', ')}.</p>}
  {!unavailable&&!selected.sessions.length&&<p>No verified sleep session for this date.</p>}
  {selected.sessions.map(n=><article key={n.start}>

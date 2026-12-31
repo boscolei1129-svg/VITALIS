@@ -131,3 +131,9 @@ A source comparison discrepancy reopened the blanket duration agreement claim. U
 ## M2 · Local timing check
 
 For a complete, contiguous session, add primary sleep-stage intervals in milliseconds before rounding once to the nearest minute for comparison only. Omit awake and classic restless segments. Brief awakening overlays are separate and are never subtracted a second time. Suppress the diagnostic when coverage or staging is ambiguous. A match suggests a possible rounding difference but cannot establish the provider app's calculation. Leave the provider total and weekly mean unchanged. No extra network request or persisted comparison is required.
+
+## M2 · Coverage and earlier-date comparison
+
+The selected day is compared with the median of available earlier days in the same seven-date view. Three earlier observations are a display threshold for this descriptive comparison only. This is not a calibrated baseline or clinical threshold. Missing observations and naps are excluded from the main sleep comparison. The coverage map distinguishes unavailable streams, conflicts, missing readings and days without a single main session.
+
+Refresh keeps the selected source date if still available. Compare shared source dates only after complete responses in the same device time zone. A changed projection may reflect a new reading or an edit. The time shown records the local read, not device sync time. No comparison history is persisted. Clear view invalidates pending results. A denied function call removes the displayed records. Synthetic browser tests cover corrected history, coverage selection and access denial.

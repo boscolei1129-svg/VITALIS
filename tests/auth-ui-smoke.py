@@ -60,12 +60,17 @@ with sync_playwright() as pw:
     return respond({'live':True})
    if action=='sleep_week':
     assert request.post_data_json.get('zone')
+    if state.get('denied_week'):return respond({'error':'Owner MFA required'},401)
     days=[dict(date=f'2026-12-{i}',vitals={},conflicts=[],sessions=[]) for i in range(25,32)]
     if state.get('sleep_failed'):return respond(dict(zone='UTC',days=days,failed=['sleep'],sleepIssues=['summary']))
     days[1]['vitals']={'hrv':42.5}
     days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,minuteSource='summary',listMinutes=430,segments=[[0,600000,'LIGHT'],[600000,800000,'REM'],[1000000,28800000,'DEEP']],brief=[[20000,30000,'BRIEF']],stages={'REM':90,'LIGHT':270,'DEEP':71})])
     if state.get('full_stages'):
      days[-1]['sessions'][0]['segments']=[[0,25890000,'LIGHT'],[25890000,28800000,'AWAKE']]
+     for i in range(3):
+      days[i]['vitals']={'hrv':40+i}
+     if state.get('corrected'):days[1]['vitals']['hrv']=55
+     return respond(dict(zone='UTC',days=days,failed=[]))
     return respond(dict(zone='UTC',days=days,failed=['oxygen']))
    if action=='synthetic_export':
     fixture=''.join(json.dumps(dict(synthetic=True,sequence=i,value=(i*17)%113,time=1700000000+i*60),separators=(',',':'))+chr(10) for i in range(10000))
@@ -149,6 +154,21 @@ with sync_playwright() as pw:
  page.get_by_label('Hours',exact=True).fill('7')
  page.get_by_label('Minutes',exact=True).fill('12')
  wait_text('Your entry matches the timeline rounded')
+ wait_text('+5.5 ms vs earlier median')
+ page.locator('.coverage summary').click()
+ page.locator('.coverage-map button').nth(1).click()
+ wait_text('No verified sleep session')
+ state['corrected']=True
+ page.get_by_role('button',name='Refresh',exact=True).click()
+ wait_text('Updated dates')
+ wait_text('55 ms')
+ assert page.locator('.night-bars button').nth(1).get_attribute('aria-pressed')=='true'
+ assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ state['denied_week']=True
+ page.get_by_role('button',name='Refresh',exact=True).click()
+ wait_text('Couldn’t load this week')
+ assert '55 ms' not in page.content()
+ print('PASS history correction, prior median, coverage selection and session denial')
  assert page.evaluate('localStorage.length+sessionStorage.length')==0
  page.locator('button:visible').filter(has_text='Today').first.click()
  print('PASS private sleep week, gaps, clear and navigation')

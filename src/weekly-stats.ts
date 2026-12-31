@@ -31,3 +31,22 @@ export function timedSleep(span:number,segments?:[number,number,string][]|null){
  if(cursor!==span||(classic&&staged))return null;
  return {minutes:Math.floor(elapsed/60000),seconds:(elapsed%60000)/1000,nearest:Math.round(elapsed/60000)};
 }
+
+// Descriptive comparison within the loaded window. Exclude today and future data.
+export function priorReference(values:(number|undefined)[],index:number){
+ if(!Number.isInteger(index)||index<0||index>=7)throw Error('date index');
+ const {median,count}=series(values.map((v,i)=>i<index?v:undefined));
+ const current=values[index];
+ if(count<3||median===null)return {count,median:null,delta:null};
+ return {count,median,delta:current!==undefined&&Number.isFinite(current)?current-median:null};
+}
+type Snapshot={date:string;sessions:unknown[];vitals:Record<string,number>;conflicts:string[]};
+export function updatedDates(previous:Snapshot[],next:Snapshot[]){
+ // Compare only matching source dates. A failed or partial read must never
+ // become evidence of a deleted record. Call only for complete snapshots.
+ const signature=(d:Snapshot)=>JSON.stringify([d.sessions,Object.entries(d.vitals).sort(),[...d.conflicts].sort()]);
+ return next.filter(d=>{
+  const old=previous.find(x=>x.date===d.date);
+  return old&&signature(old)!==signature(d);
+ }).map(d=>d.date);
+}

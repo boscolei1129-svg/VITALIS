@@ -32,3 +32,17 @@
 .week .hypno-plot input[type=range]{position:absolute;inset:0;opacity:0;cursor:crosshair;width:100%;height:100%;margin:0;padding:0}
 .hypno-plot:focus-within{outline:2px solid var(--brand);outline-offset:4px;border-radius:5px}
 .week .hypno-detail{font-variant-numeric:tabular-nums;color:var(--text);font-size:.82rem;margin-top:14px}
+.prior{background:var(--elevated);border-radius:14px;padding:14px 16px;margin:12px 0;font-size:.85rem}
+.prior>span{color:var(--muted);font-size:.8rem}
+.prior strong{display:block;margin-top:7px;font-size:1rem}
+.week .prior p{margin-bottom:0}
+.coverage summary{cursor:pointer;font-weight:650;padding:5px 0}
+.coverage-map{display:grid;grid-template-columns:minmax(67px,1.5fr) repeat(7,1fr);text-align:center;align-items:stretch;margin:12px 0;font-size:.78rem}
+.coverage-line{display:contents}
+.coverage-map span{display:grid;place-items:center;min-height:34px;color:var(--muted)}
+.coverage-line>span:first-child{text-align:left;justify-items:start;overflow-wrap:anywhere;padding-right:3px}
+.coverage-map button{border:none;background:none;min-width:0;min-height:44px;padding:0;font-size:inherit}
+.coverage-map button[aria-pressed=true],.coverage-line [data-active=true]{background:var(--elevated)}
+.coverage-map button[aria-pressed=true]{border-radius:8px 8px 0 0;color:var(--brand);font-weight:bold}
+.coverage-line span[data-state=Available]{color:var(--green)}
+.coverage-line span:is([data-state=Conflict],[data-state=Failed]){font-weight:bold;color:var(--text)}
