@@ -17,7 +17,7 @@ Deno.serve(async req=>{
   if(!req.headers.get('content-type')?.toLowerCase().startsWith('application/json'))return respond(415);
   const raw=await bounded(req,262144);const payload=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
   // The Google registration handshake has no signature; only this exact payload is exempt.
-  if(isVerification(payload))return respond(200);
+  if(isVerification(payload))return respond(201);
   const header=req.headers.get('google-health-api-signature'),id=signatureKeyId(header);if(id===null||!verifyWebhook(raw,header,await keys(id)))return respond(401);
   const ids=notificationIdentities(payload);const root=Deno.env.get('VITALIS_TOKEN_KEY_V1');if(!root)return respond(503);
   const identityKeys=await makeKeys(root);const tags=await Promise.all(ids.map(x=>identityTag(identityKeys,x)));
