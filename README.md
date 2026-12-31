@@ -19,3 +19,6 @@ The separate `gh-pages` branch contains the compiled public-safe static preview.
 
 ## Google Health probe (M1, v0.1.2)
 In Settings, an authenticated owner can run authorization and token renewal verification. See `docs/security-gate.md`. Server-side code in `supabase/functions/vitalis-google-health` uses the official OAuth client library; only a verified owner session may initiate it. It stores encrypted refresh credentials server-side, **not measurements**. Do not commit any OAuth client secrets, refresh tokens, encryption keys or health records. Google consent and long-term renewal are still outstanding; do not enable ingestion.
+
+## Integration verification (M1, v0.1.3)
+Settings → Google Health → Integration verification offers bounded storage sizing and synthetic encrypted archive upload/restore. The new webhook receiver is pending a private secret and real Google subscriber registration. Nothing stores health measurements. See `docs/security-gate.md`.

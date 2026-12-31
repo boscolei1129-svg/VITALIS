@@ -1,5 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {OAuth2Client,CodeChallengeMethod} from 'google-auth-library';
+import {storageSample,makeArchive,restoreArchive} from './probes.mjs';
 import {digest,randomState,makeKeys,seal,unseal,identityTag} from './crypto.ts';
 const APP='https://boscolei1129-svg.github.io/VITALIS/';
 const ORIGIN='https://boscolei1129-svg.github.io';
@@ -113,7 +114,8 @@ Deno.serve(async(req)=>{
   if(action==='status'){
    if(!c)return json({configured:false,connected:false,ingestion_enabled:false});
    const current=await load(owner.admin,owner.owner,owner.session);
-   return json({configured:true,connected:!!current,scopes:current?.scopes??[],verified_at:current?.verified_at??null,refresh_expires_at:current?.refresh_expires_at??null,ingestion_enabled:false});
+   const webhook=await owner.admin.rpc('vitalis_webhook_status');
+   return json({webhook_delivery:webhook.error?null:webhook.data?.[0]??null,configured:true,connected:!!current,scopes:current?.scopes??[],verified_at:current?.verified_at??null,refresh_expires_at:current?.refresh_expires_at??null,ingestion_enabled:false});
   }
   if(!c)return json({error:'Google Health not configured'},503);
   const keys=await makeKeys(c.key);
@@ -127,7 +129,7 @@ Deno.serve(async(req)=>{
    const authorization_url=client.generateAuthUrl({access_type:'offline',prompt:'consent',response_type:'code',scope:SCOPES,state,code_challenge:codeChallenge,code_challenge_method:CodeChallengeMethod.S256});
    return json({authorization_url,expires_in:600});
   }
-  if(action==='refresh_probe'){
+  if(action==='refresh_probe'||action==='storage_sample'){
    const current=await load(owner.admin,owner.owner,owner.session);if(!current)return json({error:'No active connection'},409);
    const credential=JSON.parse(await unseal(keys,current.token_cipher,tokenAAD(owner.owner)));
    if(typeof credential.refresh_token!=='string'||typeof credential.health_user_id!=='string')throw Error('credential');
@@ -140,7 +142,33 @@ Deno.serve(async(req)=>{
    if(!scopes.length)throw Error('scope');
    const cipher=await seal(keys,JSON.stringify({refresh_token:newRefresh,health_user_id:id}),tokenAAD(owner.owner));
    if(!await save(owner.admin,{owner:owner.owner,session:owner.session,tag,cipher,scopes,expiry:null,expected:current.token_cipher}))return json({error:'Connection changed; retry'},409);
+   if(action==='storage_sample'){
+    if(!refreshed.credentials.access_token)throw Error('missing access token');
+    return json(await storageSample(refreshed.credentials.access_token,scopes));
+   }
    return json({verified:true,ingestion_enabled:false});
+  }
+  if(action==='archive_upload'||action==='archive_restore'){
+   const bucket='vitalis-m1-probes',path='synthetic/restore-v1.json';
+   const current=await load(owner.admin,owner.owner,owner.session);if(!current)return json({error:'No active connection'},409);
+   if(action==='archive_upload'){
+    const info=await owner.admin.storage.getBucket(bucket);
+    if(info.error){
+     const created=await owner.admin.storage.createBucket(bucket,{public:false,fileSizeLimit:1048576,allowedMimeTypes:['application/json']});
+     if(created.error)throw Error('archive bucket');
+    }else if(info.data.public)throw Error('bucket public');
+    const file=makeArchive(c.key);
+    const result=await owner.admin.storage.from(bucket).upload(path,file,{contentType:'application/json',upsert:false});
+    // Existing probe is accepted only after exact remote restoration. Never overwrite.
+    if(result.error){
+     const existing=await owner.admin.storage.from(bucket).download(path);if(existing.error)throw Error('archive upload');
+     restoreArchive(new Uint8Array(await existing.data.arrayBuffer()),c.key);
+    }
+    return json({uploaded:true,synthetic:true,ingestion_enabled:false});
+   }
+   const info=await owner.admin.storage.getBucket(bucket);if(info.error||info.data.public)throw Error('bucket');
+   const result=await owner.admin.storage.from(bucket).download(path);if(result.error)throw Error('archive download');
+   return json({...restoreArchive(new Uint8Array(await result.data.arrayBuffer()),c.key),synthetic:true,ingestion_enabled:false});
   }
   return json({error:'Unknown action'},400);
  }catch{

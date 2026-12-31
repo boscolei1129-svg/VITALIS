@@ -1,6 +1,10 @@
 import {useEffect,useState} from 'react';
 import {backend} from './backend';
-type Status={configured:boolean;connected:boolean;scopes?:string[];verified_at?:string|null;refresh_expires_at?:string|null;ingestion_enabled:false};
+type Status={webhook_delivery?:{matched_deliveries:number;last_delivery_at:string|null}|null;configured:boolean;connected:boolean;scopes?:string[];verified_at?:string|null;refresh_expires_at?:string|null;ingestion_enabled:false};
+type Stream={type:string;count:number;bytes:number;pages:number;state:string;mode:string};
+type Sample={window:{start:string;end:string;days:number};results:Stream[];reconcile:Stream;complete:boolean;counts:number;uncompressed_response_bytes:number;estimated_90_day_typed_bytes:number|null;estimated_90_day_raw_response_bytes:number|null};
+type Archive={verified:boolean;record_count:number;source_bytes:number;archive_bytes:number};
+const mb=(n:number)=>(n/1000000).toFixed(2)+' MB';
 const scopes=[
  ['Sleep','https://www.googleapis.com/auth/googlehealth.sleep.readonly','Sleep duration, stages and timing for sleep intelligence.'],
  ['Activity and fitness','https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly','Movement and exercise context for daily readiness.'],
@@ -14,6 +18,7 @@ async function call<T>(action:string):Promise<T>{
 }
 export function GoogleHealthConnection(){
  const [status,setStatus]=useState<Status|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[link,setLink]=useState('');
+ const [sample,setSample]=useState<Sample|null>(null),[archive,setArchive]=useState<Archive|null>(null);
  const check=async()=>{setBusy(true);setMessage('');try{setStatus(await call<Status>('status'))}catch{setMessage('Connection verification is temporarily unavailable. Try again.')}finally{setBusy(false)}};
  useEffect(()=>{void check()},[]);
  async function start(){
@@ -33,6 +38,15 @@ export function GoogleHealthConnection(){
   catch{setMessage('Refresh could not be verified. Retry or re-authorize if access was revoked.')}
   finally{setBusy(false)}
  }
+ async function runProbe(action:'storage_sample'|'archive_upload'|'archive_restore'){
+  setBusy(true);setMessage('');
+  try{
+   if(action==='storage_sample'){setSample(null);setSample(await call<Sample>(action));setMessage('Sizing probe completed. Only aggregate counts and response sizes were returned.')}
+   else if(action==='archive_upload'){await call(action);setMessage('Synthetic encrypted archive uploaded. Sign out and back in before running the independent restore test.')}
+   else{setArchive(await call<Archive>(action));setMessage('Remote synthetic archive restored and matched exactly.')}
+  }catch{setMessage('Probe could not complete. No production records were imported. Try again or report the error.')}
+  finally{setBusy(false)}
+ }
  return <div className="google-health-block">
   <h2>Google Health · Fitbit Air</h2>
   <div className="callout"><span>{status?.connected?'Authorisation verified; health-data ingestion is still locked.':status?.configured?'Ready for read-only authorization testing.':status?'Waiting for private server configuration.':'Checking connection…'}</span></div>
@@ -44,6 +58,17 @@ export function GoogleHealthConnection(){
   {link&&<><a className="secondary google-link" href={link} target="_blank" rel="noopener noreferrer">Continue to Google in a new tab</a><p>Use the Google account linked to your Fitbit Air. If Google rejects an embedded browser, open VITALIS in Safari or Chrome. After consent, return here and select Check connection.</p></>}
   <button className="secondary" disabled={busy} onClick={check}>Check connection</button>
   {status?.connected&&<button className="secondary" disabled={busy} onClick={verify}>Verify token renewal</button>}
+  {status?.connected&&<div className="integration-probes">
+   <h2>Integration verification</h2>
+   <p>Signed webhook deliveries matched: {status.webhook_delivery?.matched_deliveries??'Not available'}{status.webhook_delivery?.last_delivery_at?' · '+new Date(status.webhook_delivery.last_delivery_at).toLocaleString():''}. Delivery alone does not confirm synchronisation.</p>
+   <p>Run a bounded three-day read-only request. Measurements are processed temporarily on the server for sizing only, not stored, logged or sent to AI. A partial result cannot establish a storage forecast.</p>
+   <button className="secondary" disabled={busy} onClick={()=>runProbe('storage_sample')}>Run storage sizing probe</button>
+   {sample&&<div className="probe-results"><strong>{sample.complete?'Complete bounded sample':'Partial sample — not a complete forecast'}</strong><p>{sample.window.start.slice(0,10)} to {sample.window.end.slice(0,10)} (exclusive; UTC for physical timestamps, civil dates for daily/session streams).</p><ul className="google-scopes">{sample.results.map(r=><li key={r.type}><strong>{r.type}</strong><span>{r.count.toLocaleString()} records · {mb(r.bytes)} · {r.state.replaceAll('_',' ')}</span></li>)}</ul><p>Steps reconcile: {sample.reconcile.count.toLocaleString()} records · {sample.reconcile.state.replaceAll('_',' ')}</p><p>Total response size: {mb(sample.uncompressed_response_bytes)}.</p>{sample.estimated_90_day_typed_bytes!==null&&<p>Illustrative 90-day typed-row estimate: {mb(sample.estimated_90_day_typed_bytes)} (based on prior synthetic benchmark; excludes actual payloads, overhead, growth). Raw API response estimate: {mb(sample.estimated_90_day_raw_response_bytes!)}.</p>}</div>}
+   <p>Verify private Storage with a synthetic, encrypted 10,000-record archive. No health records are involved. The test uses a separate derived probe key, not the production archival key.</p>
+   <button className="secondary" disabled={busy} onClick={()=>runProbe('archive_upload')}>Upload synthetic archive</button>
+   <button className="secondary" disabled={busy} onClick={()=>runProbe('archive_restore')}>Restore and verify archive</button>
+   {archive&&<p>Exact restore: {archive.record_count.toLocaleString()} synthetic records · {mb(archive.source_bytes)} original · {mb(archive.archive_bytes)} encrypted.</p>}
+  </div>}
   {message&&<p role="status">{message}</p>}
  </div>
 }
