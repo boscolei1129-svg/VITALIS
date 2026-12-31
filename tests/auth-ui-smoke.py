@@ -61,6 +61,7 @@ with sync_playwright() as pw:
    if action=='sleep_week':
     assert request.post_data_json.get('zone')
     days=[dict(date=f'2026-12-{i}',vitals={},conflicts=[],sessions=[]) for i in range(25,32)]
+    if state.get('sleep_failed'):return respond(dict(zone='UTC',days=days,failed=['sleep'],sleepIssues=['summary']))
     days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,stages={'REM':90,'LIGHT':270,'DEEP':71})])
     return respond(dict(zone='UTC',days=days,failed=['oxygen']))
    if action=='synthetic_export':
@@ -105,6 +106,14 @@ with sync_playwright() as pw:
  assert '46.5 ms' not in page.content()
  page.get_by_role('button',name='Clear view').click()
  wait_text('Load my seven days')
+ state['sleep_failed']=True
+ page.get_by_role('button',name='Load my seven days').click()
+ wait_text('Sleep unavailable')
+ assert '0 of 7 nights' not in page.content()
+ assert page.locator('.night-bars i').count()==0
+ state['sleep_failed']=False
+ page.get_by_role('button',name='Refresh',exact=True).click()
+ wait_text('7h 11m asleep')
  assert page.evaluate('localStorage.length+sessionStorage.length')==0
  page.locator('button:visible').filter(has_text='Today').first.click()
  print('PASS private sleep week, gaps, clear and navigation')

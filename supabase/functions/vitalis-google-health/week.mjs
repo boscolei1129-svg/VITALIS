@@ -22,26 +22,43 @@ function minutes(x){
  if(!Number.isInteger(n)||n<0||n>1440)throw Error('duration');
  return n;
 }
+function wakeDate(interval){
+ if(interval.civilEndTime?.date)return day(interval.civilEndTime.date);
+ const offset=interval.endUtcOffset;
+ if(typeof offset!=='string'||!/^[-+]?\d+(?:\.0+)?s$/.test(offset))throw Error('date');
+ const seconds=Number(offset.slice(0,-1));
+ if(Math.abs(seconds)>64800)throw Error('date');
+ return new Date(Date.parse(interval.endTime)+1000*seconds).toISOString().slice(0,10);
+}
 function session(s){
- const {startTime:start,endTime:end,civilEndTime}=s.interval;
+ const {startTime:start,endTime:end}=s.interval;
  const duration=(Date.parse(end)-Date.parse(start))/60000;
- if(![start,end].every(x=>typeof x==='string'&&/^\d{4}-\d\d-\d\dT.*Z$/.test(x))||!(duration>0&&duration<=1440))throw Error('interval');
- const asleep=minutes(s.summary?.minutesAsleep);
+ if(![start,end].every(x=>typeof x==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(x))||!(duration>0&&duration<=1440))throw Error('interval');
+ const date=wakeDate(s.interval);
+ let stages={};
+ try{
+  for(const x of s.summary?.stagesSummary??[]){
+   if(!['LIGHT','DEEP','REM','AWAKE','ASLEEP','RESTLESS'].includes(x.type))continue;
+   if(Object.hasOwn(stages,x.type))throw Error('duplicate stage');
+   stages[x.type]=minutes(x.minutes);
+  }
+  if(Object.values(stages).reduce((a,b)=>a+b,0)>Math.ceil(duration)+3)throw Error('inconsistent');
+ }catch{stages={}}
+ let asleep;
+ if(s.summary?.minutesAsleep!=null)asleep=minutes(s.summary.minutesAsleep);
+ else if(['LIGHT','DEEP','REM'].every(k=>Object.hasOwn(stages,k))&&stages.ASLEEP===undefined)
+  asleep=stages.LIGHT+stages.DEEP+stages.REM;
+ else if(s.type==='CLASSIC'&&stages.ASLEEP!==undefined)asleep=stages.ASLEEP;
+ else throw Error('summary');
  if(asleep>Math.ceil(duration))throw Error('summary');
- const stages={};
- for(const x of s.summary.stagesSummary??[]){
-  if(!['LIGHT','DEEP','REM','AWAKE','ASLEEP','RESTLESS'].includes(x.type))continue;
-  if(Object.hasOwn(stages,x.type))throw Error('duplicate stage');
-  stages[x.type]=minutes(x.minutes);
- }
- return {date:day(civilEndTime.date),start,end,asleep,stages,nap:s.metadata?.nap===true,main:s.metadata?.mainSleep===true};
+ return {date,start,end,asleep,stages,nap:s.metadata?.nap===true,main:s.metadata?.mainSleep===true};
 }
 async function read(stream,window,token,request){
  const rows=[],seen=new Set();
  let next='';
  for(let page=0;page<3;page++){
   const r=await request(queryURL(stream,window,next),{headers:{Authorization:'Bearer '+token},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6500)});
-  if(!r.ok){await r.body?.cancel();throw Error('provider')}
+  if(!r.ok){await r.body?.cancel();throw Error('http_'+r.status)}
   const {data}=await boundedJSON(r);
   if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!['dataPoints','nextPageToken'].includes(k)))throw Error('shape');
   const points=data.dataPoints===undefined?[]:data.dataPoints;
@@ -62,18 +79,34 @@ export async function sleepWeek(token,scopes,zone,now=new Date(),request=fetch){
  const iso=i=>new Date(today+i*86400000).toISOString().slice(0,10);
  const window={start:iso(-6),end:iso(1)};
  const days=Array.from({length:7},(_,i)=>({date:iso(i-6),sessions:[],vitals:{},conflicts:[]}));
- const failed=[];
+ const failed=[],sleepIssues=new Set();
+ const issue=e=>sleepIssues.add(['scope','interval','date','summary','number','duration','shape','page','cursor','partial','http_400','http_401','http_403','http_429'].includes(e?.message)?e.message:'request');
  await Promise.all(streams.slice(0,6).map(async(stream,i)=>{
   const [key,field,label]=i?daily[i-1]:['sleep',null,'sleep'];
   try{
    if(!scopes.includes('https://www.googleapis.com/auth/googlehealth.'+stream[2]+'.readonly'))throw Error('scope');
-   const rows=await read(stream,window,token,request);
-   const mapped=rows.map(row=>{
-    if(!i)return session(row.sleep);
+   let rows;
+   if(i)rows=await read(stream,window,token,request);
+   else{
+    // Keep sleep responses small. Preserve other complete windows on partial failure.
+    const chunks=await Promise.allSettled([-6,-3,0].map(n=>read(stream,{start:iso(n),end:iso(Math.min(n+3,1))},token,request)));
+    rows=[];
+    for(const r of chunks){
+     if(r.status==='fulfilled')rows.push(...r.value);
+     else issue(r.reason);
+    }
+   }
+   const mapped=i===0?[]:rows.map(row=>{
     const point=row[key],value=number(point[field]);
     if((label!=='temp'&&value<0)||(label==='oxygen'&&value>100))throw Error('range');
     return {date:day(point.date),value};
    });
+   if(!i){
+    for(const row of rows){
+     try{mapped.push(session(row.sleep))}catch(e){issue(e)}
+    }
+    if(sleepIssues.size&&!mapped.length)failed.push('sleep');
+   }
    for(const d of days){
     const items=mapped.filter(m=>m.date===d.date);
     if(!i){
@@ -84,7 +117,7 @@ export async function sleepWeek(token,scopes,zone,now=new Date(),request=fetch){
     }else if(new Set(items.map(m=>m.value)).size>1)d.conflicts.push(label);
     else if(items.length)d.vitals[label]=items[0].value;
    }
-  }catch{failed.push(label)}
+  }catch(e){if(!i)issue(e);failed.push(label)}
  }));
- return {days,failed,zone};
+ return {days,failed,zone,sleepIssues:[...sleepIssues]};
 }

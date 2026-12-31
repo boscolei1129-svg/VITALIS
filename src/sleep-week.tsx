@@ -3,7 +3,7 @@ import {backend} from './backend';
 import './sleep-week.css';
 type Night={start:string;end:string;asleep:number;main:boolean;nap:boolean;stages:Record<string,number>};
 type Day={date:string;sessions:Night[];vitals:Record<string,number>;conflicts:string[]};
-type Week={days:Day[];failed:string[];zone:string};
+type Week={days:Day[];failed:string[];sleepIssues?:string[];zone:string};
 const metrics=[['hrv','HRV','ms'],['rest','Resting HR','bpm'],['oxygen','Mean SpO₂','%'],['resp','Breathing','/min'],['temp','Skin temperature','°C']];
 const label=(key:string)=>metrics.find(m=>m[0]===key)?.[1]??'Sleep';
 const duration=(min:number)=>Math.floor(min/60)+'h '+(min%60)+'m';
@@ -30,6 +30,9 @@ export function SleepWeek(){
  const selected=week?.days[index];
  const totals=week?.days.map(d=>primary(d)?.asleep);
  const valid=totals?.filter((n):n is number=>n!==undefined)??[];
+ const unavailable=week?.failed.includes('sleep');
+ const issues=week?.sleepIssues??[];
+ const problem=issues.some(x=>['http_403','http_401','scope'].includes(x))?'Check sleep permissions in Settings.':issues.includes('http_429')?'Google requested a pause. Try again later.':issues.some(x=>['date','summary','interval','duration','number'].includes(x))?'Some sleep records have incomplete timing or totals.':'Retry in a few minutes.';
  const peak=Math.max(480,...valid);
  return <div className="week">
  <div className="heading"><div><div className="eyebrow">GOOGLE HEALTH · READ ONLY</div><h1>Sleep</h1></div>
@@ -37,19 +40,20 @@ export function SleepWeek(){
  {!week?<section className="panel"><h2>Your last seven days</h2><p>See sleep stages and daily vitals through today. This view clears when you leave Sleep. VITALIS saves no measurements.</p>
  <button className="primary" disabled={busy} onClick={load}>{busy?'Reading Google Health…':'Load my seven days'}</button>
  {error&&<p role="alert">Couldn’t load this week. Check Google Health in Settings and try again after the current sync finishes.</p>}</section>
- :selected&&<><section className="panel"><div className="section-top"><div><h2>{valid.length?duration(Math.round(valid.reduce((a,b)=>a+b,0)/valid.length)):'—'}</h2><p>Mean sleep · {valid.length} of 7 nights</p></div><button className="text-btn" onClick={load}>Refresh</button></div>
+ :selected&&<><section className="panel"><div className="section-top"><div><h2>{unavailable?'Sleep unavailable':valid.length?duration(Math.round(valid.reduce((a,b)=>a+b,0)/valid.length)):'—'}</h2>{!unavailable&&<p>Mean sleep · {valid.length} of 7 nights</p>}</div><button className="text-btn" onClick={load}>Refresh</button></div>
+ {(unavailable||issues.length>0)&&<p role="status">{unavailable?'The sleep request failed.':'Only verified sessions are shown.'} {problem} {issues.length>0&&<small>Check code · {issues.join(', ')}</small>}</p>}
  <div className="night-bars">{week.days.map((d,i)=>{
   const n=totals?.[i];
   return <button key={d.date} aria-pressed={i===index} aria-label={dateText(d.date)+' '+(n===undefined?'unavailable':duration(n))} onClick={()=>pick(i)}>
    <span>{n===undefined?'—':Math.floor(n/60)+'h'+String(n%60).padStart(2,'0')}</span>
-   <i><b style={{height:(n===undefined?0:100*n/peak)+'%'}}/></i>
+   {!unavailable&&<i><b style={{height:(n===undefined?0:100*n/peak)+'%'}}/></i>}
    <span>{dateText(d.date,true).split(' ')[0]}</span><strong>{d.date.slice(-2)}</strong></button>
  })}</div>
- <p>One main or unambiguous non-nap session per wake date. Missing nights are excluded. Today may still change.</p>
- {week.failed.length>0&&<p role="status">Couldn’t verify {week.failed.map(label).join(', ')}. Refresh to retry.</p>}</section>
+ {!unavailable&&<p>One main or unambiguous non-nap session per wake date. Missing nights are excluded. Today may still change.</p>}
+ {week.failed.some(x=>x!=='sleep')&&<p role="status">Couldn’t verify {week.failed.filter(x=>x!=='sleep').map(label).join(', ')}. Refresh to retry.</p>}</section>
  <section className="panel"><h2>{dateText(selected.date)}</h2>
  {selected.conflicts.length>0&&<p>Conflicting records withheld for {selected.conflicts.map(label).join(', ')}.</p>}
- {!selected.sessions.length&&<p>No verified sleep session for this date.</p>}
+ {!unavailable&&!selected.sessions.length&&<p>No verified sleep session for this date.</p>}
  {selected.sessions.map(n=><article key={n.start}>
  <div className="section-top"><strong>{n.nap?'Nap':n.main?'Main sleep':'Sleep session'}</strong><strong>{duration(n.asleep)} asleep</strong></div>
  <p>{clock(n.start)} – {clock(n.end)} · {week.zone}</p>

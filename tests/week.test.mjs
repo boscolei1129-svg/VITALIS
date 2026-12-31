@@ -13,13 +13,13 @@ test('seven civil dates cross UTC, pages deduplicate, private fields excluded',a
  let requests=0;
  const w=await run((s,p,o)=>{
   requests++;
-  assert.match(p.get('filter'),/2026-12-25.*2027-01-01/);
+  if(s!=='sleep')assert.match(p.get('filter'),/2026-12-25.*2027-01-01/);
   assert.equal(o.cache,'no-store');
   if(s==='sleep')return {dataPoints:[point],nextPageToken:p.has('pageToken')?'':'page'};
   if(s==='daily-resting-heart-rate')return {dataPoints:[{dailyRestingHeartRate:{date,beatsPerMinute:'55'}}]};
   return {};
  });
- assert.equal(requests,7);assert.deepEqual(w.failed,[]);assert.equal(w.days.length,7);
+ assert.equal(requests,11);assert.deepEqual(w.failed,[]);assert.equal(w.days.length,7);
  const d=w.days.at(-1);assert.equal(d.sessions.length,1);assert.equal(d.sessions[0].stages.REM,82);
  assert.deepEqual(d.vitals,{rest:55});assert.doesNotMatch(JSON.stringify(w),/private|hidden|token/);
 });
@@ -35,4 +35,28 @@ test('overlap and conflicting vitals stay missing, no access without scopes',asy
 test('invalid summary cannot inflate sleep or suppress independent HRV',async()=>{
  const w=await run(s=>s==='sleep'?{dataPoints:[{sleep:{...sleep,summary:{minutesAsleep:'999'}}}]}:s==='daily-heart-rate-variability'?{dataPoints:[{dailyHeartRateVariability:{date,averageHeartRateVariabilityMilliseconds:48.5}}]}:{});
  assert.deepEqual(w.failed,['sleep']);assert.equal(w.days.at(-1).vitals.hrv,48.5);
+});
+test('wake offset crosses midnight without civil date and a malformed nap is isolated',async()=>{
+ const interval={startTime:'2026-12-30T09:00:00Z',endTime:'2026-12-30T17:00:00Z',endUtcOffset:'28800s'};
+ const w=await run(s=>s==='sleep'?{dataPoints:[{sleep:{interval,summary:{minutesAsleep:'420'}}},{sleep:{interval}}]}:{});
+ assert.deepEqual(w.failed,[]);assert.deepEqual(w.sleepIssues,['summary']);
+ assert.equal(w.days[6].sessions[0].asleep,420);
+});
+test('negative source offset and missing stage value preserve verified minutes',async()=>{
+ const interval={startTime:'2026-12-30T19:00:00Z',endTime:'2026-12-31T03:00:00Z',endUtcOffset:'-14400s'};
+ const w=await run(s=>s==='sleep'?{dataPoints:[{sleep:{interval,summary:{minutesAsleep:'419',stagesSummary:[{type:'REM'}]}}}]}:{});
+ assert.equal(w.days[5].sessions[0].asleep,419);
+ assert.deepEqual(w.days[5].sessions[0].stages,{});
+});
+test('partial window is flagged while complete windows retain stage totals',async()=>{
+ const windows=[];
+ const w=await run((s,p)=>{
+  if(s!=='sleep')return {};
+  const filter=p.get('filter');windows.push(filter);
+  if(filter.includes('2026-12-25'))return new Response('',{status:429});
+  if(!filter.includes('2027-01-01'))return {};
+  return {dataPoints:[{sleep:{...sleep,summary:{stagesSummary:['LIGHT','DEEP','REM'].map(type=>({type,minutes:'120'}))}}}]};
+ });
+ assert.equal(windows.length,3);assert.deepEqual(w.sleepIssues,['http_429']);
+ assert.equal(w.days[6].sessions[0].asleep,360);
 });
