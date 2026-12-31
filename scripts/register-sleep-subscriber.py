@@ -27,6 +27,10 @@ def request(url, method, auth=None, payload=None):
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if auth:
         headers["Authorization"] = auth
+    # Bind Google REST calls to the dedicated VITALIS consumer/quota project.
+    # Never send this header, or the Cloud token, to the webhook receiver.
+    if url.startswith("https://health.googleapis.com/"):
+        headers["X-Goog-User-Project"] = PROJECT
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
@@ -43,6 +47,28 @@ def request(url, method, auth=None, payload=None):
         parsed = {}
     return status, parsed if isinstance(parsed, dict) else {}
 
+def safe_error(result, number):
+    err = result.get("error", {})
+    if not isinstance(err, dict):
+        return
+    code = err.get("status")
+    if isinstance(code, str) and re.fullmatch(r"[A-Z_]{1,64}", code):
+        print("Google status: " + code)
+    for detail in err.get("details", []):
+        if not isinstance(detail, dict):
+            continue
+        reason = detail.get("reason")
+        if isinstance(reason, str) and re.fullmatch(r"[A-Z_]{1,64}", reason):
+            print("Google reason: " + reason)
+        metadata = detail.get("metadata", {})
+        if isinstance(metadata, dict):
+            service = metadata.get("service")
+            if isinstance(service, str) and re.fullmatch(r"[a-z0-9.-]{1,120}\.googleapis\.com", service):
+                print("Google service: " + service)
+            consumer = metadata.get("consumer")
+            if consumer:
+                print("Google consumer matches VITALIS: " + ("YES" if consumer in (f"projects/{number}", f"projects/{PROJECT}") else "NO"))
+
 def run():
     number = subprocess.check_output(
         ["gcloud", "projects", "describe", PROJECT, "--format=value(projectNumber)"],
@@ -50,6 +76,16 @@ def run():
     ).strip()
     if not re.fullmatch(r"[0-9]{6,20}", number):
         raise RuntimeError("Invalid Google Cloud project number")
+    token = subprocess.check_output(["gcloud", "auth", "print-access-token"], text=True).strip()
+    if not token or "\n" in token:
+        raise RuntimeError("Cloud authorization unavailable")
+    url = f"https://health.googleapis.com/v4/projects/{number}/subscribers"
+    # Read-only preflight before requesting the webhook secret or creating anything.
+    status, result = request(url, "GET", "Bearer " + token)
+    print(f"Google subscriber API preflight: HTTP {status}")
+    if status != 200:
+        safe_error(result, number)
+        raise RuntimeError("Google subscriber API unavailable; registration NOT attempted. No services or billing settings changed.")
     print("VITALIS project verified. Enter the existing VITALIS_WEBHOOK_SECRET value.")
     secret = getpass.getpass("Webhook secret (hidden): ").strip()
     if not re.fullmatch(r"[A-Za-z0-9+/=_-]{43,128}", secret):
@@ -63,10 +99,6 @@ def run():
     print(f"Unsigned notification: HTTP {unsigned}")
     if authorized != 201 or unauthorized not in (401, 403) or unsigned != 401:
         raise RuntimeError("Receiver preflight failed; registration NOT attempted")
-    token = subprocess.check_output(["gcloud", "auth", "print-access-token"], text=True).strip()
-    if not token or "\n" in token:
-        raise RuntimeError("Cloud authorization unavailable")
-    url = f"https://health.googleapis.com/v4/projects/{number}/subscribers"
     config = {
         "endpointUri": ENDPOINT,
         "subscriberConfigs": [
@@ -90,11 +122,7 @@ def run():
     if status == 409:
         print("Subscriber already exists. No changes made. Ask VITALIS to verify existing configuration.")
         return
-    err = result.get("error", {})
-    # Never print provider error messages, raw payloads, credentials or response headers.
-    code = err.get("status") if isinstance(err, dict) else None
-    if isinstance(code, str) and re.fullmatch(r"[A-Z_]{1,64}", code):
-        print("Google status: " + code)
+    safe_error(result, number)
     print("Registration not confirmed. Share only the safe status lines above.")
     sys.exit(1)
 
