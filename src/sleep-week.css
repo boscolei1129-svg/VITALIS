@@ -12,3 +12,16 @@
 .stage-row{display:grid;grid-template-columns:68px 1fr 63px;align-items:center;gap:10px;margin-top:12px;font-size:.77rem}
 .stage-row progress{width:100%;height:10px;accent-color:#9d86fc}
 .stage-row span:last-child{text-align:right}
+.week select,.compare input{background:var(--elevated);border:1px solid var(--border);border-radius:12px;color:var(--text);font:inherit;padding:10px;min-height:44px}
+.week select{max-width:52%;font-size:.86rem}
+.compare{margin-top:16px;font-size:.88rem}
+.compare summary{color:var(--brand);cursor:pointer;padding:10px 0}
+.compare>div{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.compare input{width:72px;display:block;margin-top:6px;font-size:16px}
+.series{position:relative;display:grid;grid-template-columns:repeat(7,1fr);margin:14px 0}
+.series svg{position:absolute;top:0;left:0;width:100%;height:112px;pointer-events:none}
+.series button{position:relative;padding:0 0 8px;border:none;background:transparent;color:var(--muted);border-radius:10px;font-size:.83rem}
+.series button[aria-pressed=true]{color:var(--text);font-weight:700;background:color-mix(in srgb,var(--green) 12%,transparent)}
+.series span{position:relative;height:112px;display:grid;place-items:center;margin-bottom:6px}
+.series i{position:absolute;width:11px;height:11px;left:50%;transform:translate(-50%,50%);border:2px solid var(--surface);background:var(--green);border-radius:50%}
+.series [aria-pressed=true] i{outline:2px solid var(--green)}

@@ -111,3 +111,9 @@ The separate localhost overlap test uses two PostgreSQL clients, a disposable ra
 ## Backup transfer rehearsal
 
 The automated mirror test wraps a disposable synthetic data key for a test recipient, copies only ciphertext, checks a separate receipt and restores after source removal using an encrypted private-key export. Repeated transfers are idempotent. Same-file aliases and damaged destinations fail closed. This test uses temporary local files. There is no live export scheduler, Windows agent, production key or authenticated receipt channel. The synthetic test key from the browser is unrelated and must never be reused for production.
+
+## M2 · Source comparison and weekly trends
+
+The owner confirmed personal sleep readings displayed after the parser update. Exact agreement across sessions, stages and vital records remains to be checked. The Sleep comparison form uses local state and subtracts the manually entered source duration from the displayed session duration in minutes. No source value or comparison result is saved. Check the same wake date and same session, excluding naps from the main session total.
+
+Weekly daily-vital charts use only the selected seven dates, retaining gaps. The median uses available values and the scale follows their minimum and maximum. This short window is descriptive only. Selecting a day updates session detail and the daily values together. The release adds no new provider scopes or database writes.

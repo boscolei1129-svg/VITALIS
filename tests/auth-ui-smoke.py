@@ -62,6 +62,7 @@ with sync_playwright() as pw:
     assert request.post_data_json.get('zone')
     days=[dict(date=f'2026-12-{i}',vitals={},conflicts=[],sessions=[]) for i in range(25,32)]
     if state.get('sleep_failed'):return respond(dict(zone='UTC',days=days,failed=['sleep'],sleepIssues=['summary']))
+    days[1]['vitals']={'hrv':42.5}
     days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,stages={'REM':90,'LIGHT':270,'DEEP':71})])
     return respond(dict(zone='UTC',days=days,failed=['oxygen']))
    if action=='synthetic_export':
@@ -100,6 +101,16 @@ with sync_playwright() as pw:
  page.get_by_role('button',name='Load my seven days').click()
  wait_text('7h 11m asleep')
  wait_text('46.5 ms')
+ wait_text('Median 44.5 ms')
+ page.locator('.compare summary').click()
+ page.get_by_label('Hours',exact=True).fill('7')
+ page.get_by_label('Minutes',exact=True).fill('11')
+ wait_text('matches to the minute')
+ page.locator('.series button').nth(1).click()
+ wait_text('No verified sleep session')
+ assert page.locator('.series svg line').count()==3
+ page.get_by_label('Vital to chart').select_option('2')
+ wait_text('No values available')
  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  page.locator('.night-bars button').first.click()
  wait_text('No verified sleep session')
