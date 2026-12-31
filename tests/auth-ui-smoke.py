@@ -10,6 +10,7 @@ server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str
 threading.Thread(target=server.serve_forever,daemon=True).start()
 url=f'http://127.0.0.1:{server.server_port}/'
 uid='11111111-1111-4111-8111-111111111111'
+backup='55555555-5555-4555-8555-555555555555'
 fid='33333333-3333-4333-8333-333333333333'
 fake_email='synthetic@example.invalid'
 def enc(x):return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip('=')
@@ -19,7 +20,10 @@ with sync_playwright() as pw:
  context=browser.new_context(viewport={'width':int(os.environ.get('VITALIS_TEST_WIDTH','390')),'height':844},service_workers='block')
  state={'verified':False,'pending':False,'owner':True,'aal':'aal1','owner_reads':0}
  def user():
-  return {'id':uid,'aud':'authenticated','role':'authenticated','email':fake_email,'email_confirmed_at':'2026-01-01T00:00:00Z','created_at':'2026-01-01T00:00:00Z','app_metadata':{'provider':'email','providers':['email']},'user_metadata':{},'factors':[{'id':fid,'friendly_name':'VITALIS','factor_type':'totp','status':'verified' if state['verified'] else 'unverified','created_at':'2026-01-01T00:00:00Z','updated_at':'2026-01-01T00:00:00Z'}] if state['verified'] or state['pending'] else []}
+  result={'id':uid,'aud':'authenticated','role':'authenticated','email':fake_email,'email_confirmed_at':'2026-01-01T00:00:00Z','created_at':'2026-01-01T00:00:00Z','app_metadata':{'provider':'email','providers':['email']},'user_metadata':{},'factors':[{'id':fid,'friendly_name':'VITALIS','factor_type':'totp','status':'verified' if state['verified'] else 'unverified','created_at':'2026-01-01T00:00:00Z','updated_at':'2026-01-01T00:00:00Z'}] if state['verified'] or state['pending'] else []}
+  if state.get('backup'):
+   result['factors'].insert(0,dict(result['factors'][0],id=backup,friendly_name='VITALIS backup',status=state['backup']))
+  return result
  def session():return {'access_token':token(state['aal']),'refresh_token':'synthetic-refresh-only','expires_in':3600,'token_type':'bearer','user':user()}
  unexpected=[]
  def mock(route):
@@ -31,12 +35,18 @@ with sync_playwright() as pw:
    state['signedout']=False;state['aal']='aal1';return respond(session())
   if path=='/auth/v1/user' and method=='GET':return respond(user())
   if path=='/auth/v1/factors' and method=='POST':
+   if request.post_data_json.get('friendly_name')=='VITALIS backup':
+    assert state['aal']=='aal2' and state['owner'] and state['verified']
+    state['backup']='unverified'
+    return respond({'id':backup,'type':'totp','friendly_name':'VITALIS backup','totp':{'qr_code':'<svg xmlns="http://www.w3.org/2000/svg"></svg>','secret':'BACKUPTESTONLY','uri':'otpauth://totp/mock'}})
    state['pending']=True
    return respond({'id':fid,'type':'totp','friendly_name':'VITALIS','totp':{'qr_code':'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20" fill="white"/></svg>','secret':'SYNTHETICSETUPKEY','uri':'otpauth://totp/mock'}})
   if path.endswith('/challenge') and method=='POST':
    return respond({'id':'44444444-4444-4444-8444-444444444444','type':'totp','expires_at':int(time.time())+300})
   if path.endswith('/verify') and method=='POST':
-   if (request.post_data_json or {}).get('code')!='123456':return respond({'message':'bad code','code':'mfa_verification_failed'},400)
+   expected='654321' if backup in path else '123456'
+   if (request.post_data_json or {}).get('code')!=expected:return respond({'message':'bad code','code':'mfa_verification_failed'},400)
+   if backup in path:state['backup']='verified'
    state['verified']=True;state['pending']=False;state['aal']='aal2';return respond(session())
   if path=='/rest/v1/app_owner' and method=='GET':
    state['owner_reads']+=1
@@ -114,6 +124,27 @@ with sync_playwright() as pw:
   wait_text('Verified all 10,000')
   assert page.evaluate('localStorage.length')==0
   print('PASS local encrypted export, logout denial, fresh sign-in, wrong key rejection, independent restore')
+ page.get_by_role('button',name='Add backup authenticator').click()
+ wait_text('Keep the original entry')
+ page.get_by_label('Backup authentication code').fill('111111')
+ page.get_by_role('button',name='Verify backup').click()
+ wait_text('Code rejected')
+ assert state['backup']=='unverified'
+ page.get_by_label('Backup authentication code').fill('654321')
+ page.get_by_role('button',name='Verify backup').click()
+ wait_text('Two or more authenticators')
+ assert state['verified'] and state['backup']=='verified'
+ assert 'BACKUPTESTONLY' not in page.content()
+ page.reload();login()
+ selector=page.get_by_role('combobox',name='Authenticator')
+ assert selector.input_value()==fid
+ page.get_by_label('Authentication code').fill('111111')
+ selector.select_option(label='Backup authenticator')
+ assert page.get_by_label('Authentication code').input_value()==''
+ page.get_by_label('Authentication code').fill('654321')
+ page.get_by_role('button',name='Verify',exact=True).click()
+ wait_text('Private session · live ingestion disabled')
+ print('PASS secondary enrollment, wrong code, primary default, backup sign-in')
  page.reload();page.get_by_label('Email',exact=True).wait_for(timeout=8000)
  state['owner']=False
  login();assert not page.get_by_role('button',name='Set up authenticator').is_visible()

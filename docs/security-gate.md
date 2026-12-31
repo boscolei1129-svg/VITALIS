@@ -69,3 +69,11 @@ Save the test backup and key separately, preferably on independent media. Use Si
 The automated browser test uses mocked Auth, Storage export and owner checks. Run against a connected build with Python Playwright and optional VITALIS_CHROMIUM_EXECUTABLE and VITALIS_TEST_WIDTH. It covers wrong key, a fresh login, local restore, MFA denial, and no persistent browser session. Hosted checks include unsigned HTTP rejection, invalid session denial, private bucket presence and ingestion lock. Owner sign-out and separate-device file custody require the owner.
 
 The SQL rehearsal runs exclusively on temporary tables in isolated PGlite. It exercises preflight, archive verification flags, replay protection, conflicting content and rollback after a malformed row. It trusts simulated verification flags and a caller-supplied reservation. Production needs durable archive receipts, measured reservation and concurrent-writer testing. Do not install the rehearsal as a production writer.
+
+## M1 v0.1.7 · Backup authenticator and archive rehearsal
+
+The owner confirmed the v0.1.6 synthetic recovery and sign-out drill. The observed request sequence was an accepted function request, successful logout, denied function request, MFA and accepted function access. The file verification is local and owner-reported. This does not establish production archive custody or lost-device recovery.
+
+Settings → Account recovery offers an optional second TOTP factor after owner authentication. Verification signs out other sessions. Use an independently accessible authenticator, keep the original entry and test a fresh sign-in with Backup authenticator. Never share or commit enrollment secrets. A second factor still requires the account password. The app does not remove verified factors or send reset emails. The backup login flow passed mocked browser tests at 390, 820 and 1440 pixels. Live secondary enrollment and login require the owner.
+
+The two-copy test restores separately encrypted synthetic files using independent readers and keys. It checks both against the same expected digest before the isolated SQL transaction. Aliased files, wrong content and damaged copies failed. Replays were idempotent. Both copies use temporary local storage, so production independence, secondary storage durability and real key custody remain open. Ingestion and cloud AI remain disabled.
