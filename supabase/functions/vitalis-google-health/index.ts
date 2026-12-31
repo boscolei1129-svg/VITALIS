@@ -1,6 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {OAuth2Client,CodeChallengeMethod} from 'google-auth-library';
-import {storageSample,makeArchive,restoreArchive,reconciliationProbe} from './probes.mjs';
+import {storageSample,makeArchive,restoreArchive,reconciliationProbe,storageSizingDay,storageSizingChunk} from './probes.mjs';
 import {digest,randomState,makeKeys,seal,unseal,identityTag} from './crypto.ts';
 const APP='https://boscolei1129-svg.github.io/VITALIS/';
 const ORIGIN='https://boscolei1129-svg.github.io';
@@ -106,6 +106,68 @@ async function scheduledProbe(req:Request){
  // Return no diagnostic details through pg_net. Owner-only status RPC holds categories.
  return finished.error||finished.data!==true||state==='failed'?reply('Probe failed',503):new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
 }
+async function scheduledSizing(req:Request){
+ const auth=req.headers.get('authorization')??'';
+ if(req.method!=='POST'||!/^Bearer [a-f0-9]{64}$/.test(auth))return reply('Not permitted',401);
+ const size=Number(req.headers.get('content-length')??'0');
+ if(size>128)return reply('Not permitted',400);
+ const c=configuration();if(!c)return reply('Unavailable',503);
+ const {admin}=clients();
+ const claimed=await admin.rpc('vitalis_sizing_claim',{p_hash:await digest(auth.slice(7))});
+ const current=Array.isArray(claimed.data)?claimed.data[0]:null;
+ if(claimed.error)return reply('Unavailable',503);
+ if(!current||!uuid(current.job_id)||!uuid(current.owner_id))return reply('Not permitted',401);
+ let results=null;
+ try{
+  const keys=await makeKeys(c.key);
+  const credential=JSON.parse(await unseal(keys,current.token_cipher,tokenAAD(current.owner_id)));
+  if(typeof credential.refresh_token!=='string'||typeof credential.health_user_id!=='string')throw Error('credential');
+  const client=oauth(c);client.setCredentials({refresh_token:credential.refresh_token});
+  const refreshed=await client.refreshAccessToken();
+  const id=await healthIdentity(client),tag=await identityTag(keys,id);
+  if(id!==credential.health_user_id||tag!==current.identity_tag||!refreshed.credentials.access_token)throw Error('identity');
+  const scopes=refreshed.credentials.scope?grants(refreshed.credentials.scope):current.scopes;
+  if(!Array.isArray(scopes)||!scopes.length)throw Error('scope');
+  const cipher=await seal(keys,JSON.stringify({refresh_token:refreshed.credentials.refresh_token??credential.refresh_token,health_user_id:id}),tokenAAD(current.owner_id));
+  const saved=await admin.rpc('vitalis_sizing_refresh',{p_job:current.job_id,p_owner:current.owner_id,p_tag:tag,p_expected:current.token_cipher,p_cipher:cipher,p_scopes:scopes});
+  if(saved.error||saved.data!==true)throw Error('concurrent refresh');
+  results=await storageSizingDay(refreshed.credentials.access_token,scopes,current.sample_day);
+ }catch{/* no provider details, records, token, or identity logged */}
+ const finished=await admin.rpc('vitalis_sizing_finish',{p_job:current.job_id,p_results:results});
+ // Return no diagnostic details through pg_net. Owner-only status RPC holds categories.
+ return finished.error||finished.data!==true||results===null?reply('Probe failed',503):new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+}
+async function scheduledChunk(req:Request){
+ const auth=req.headers.get('authorization')??'';
+ if(req.method!=='POST'||!/^Bearer [a-f0-9]{64}$/.test(auth))return reply('Not permitted',401);
+ const size=Number(req.headers.get('content-length')??'0');
+ if(size>128)return reply('Not permitted',400);
+ const c=configuration();if(!c)return reply('Unavailable',503);
+ const {admin}=clients();
+ const claimed=await admin.rpc('vitalis_chunk_claim',{p_hash:await digest(auth.slice(7))});
+ const current=Array.isArray(claimed.data)?claimed.data[0]:null;
+ if(claimed.error)return reply('Unavailable',503);
+ if(!current||!uuid(current.job_id)||!uuid(current.owner_id))return reply('Not permitted',401);
+ let results=null;
+ try{
+  const keys=await makeKeys(c.key);
+  const credential=JSON.parse(await unseal(keys,current.token_cipher,tokenAAD(current.owner_id)));
+  if(typeof credential.refresh_token!=='string'||typeof credential.health_user_id!=='string')throw Error('credential');
+  const client=oauth(c);client.setCredentials({refresh_token:credential.refresh_token});
+  const refreshed=await client.refreshAccessToken();
+  const id=await healthIdentity(client),tag=await identityTag(keys,id);
+  if(id!==credential.health_user_id||tag!==current.identity_tag||!refreshed.credentials.access_token)throw Error('identity');
+  const scopes=refreshed.credentials.scope?grants(refreshed.credentials.scope):current.scopes;
+  if(!Array.isArray(scopes)||!scopes.length)throw Error('scope');
+  const cipher=await seal(keys,JSON.stringify({refresh_token:refreshed.credentials.refresh_token??credential.refresh_token,health_user_id:id}),tokenAAD(current.owner_id));
+  const saved=await admin.rpc('vitalis_chunk_refresh',{p_job:current.job_id,p_owner:current.owner_id,p_tag:tag,p_expected:current.token_cipher,p_cipher:cipher,p_scopes:scopes});
+  if(saved.error||saved.data!==true)throw Error('concurrent refresh');
+  results=await storageSizingChunk(refreshed.credentials.access_token,scopes,current.sample_day,current.segment);
+ }catch{/* no provider details, records, token, or identity logged */}
+ const finished=await admin.rpc('vitalis_chunk_finish',{p_job:current.job_id,p_results:results});
+ // Return no diagnostic details through pg_net. Owner-only status RPC holds categories.
+ return finished.error||finished.data!==true||results===null?reply('Probe failed',503):new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+}
 async function callback(url:URL){
  // Unauthenticated GET callback is intentionally limited to one-time, session-bound state.
  const state=url.searchParams.get('state');
@@ -144,6 +206,8 @@ async function callback(url:URL){
 Deno.serve(async(req)=>{
  try{
   const url=new URL(req.url);
+  if(url.pathname.endsWith('/vitalis-google-health/sizing-chunk'))return await scheduledChunk(req);
+  if(url.pathname.endsWith('/vitalis-google-health/storage-sizing'))return await scheduledSizing(req);
   if(url.pathname.endsWith('/vitalis-google-health/reconcile-probe'))return await scheduledProbe(req);
   if(req.method==='GET'&&url.pathname.endsWith('/vitalis-google-health/callback'))return await callback(url);
   if(req.method==='OPTIONS'&&req.headers.get('origin')===ORIGIN)return new Response(null,{status:204,headers});
@@ -157,7 +221,9 @@ Deno.serve(async(req)=>{
    const current=await load(owner.admin,owner.owner,owner.session);
    const webhook=await owner.admin.rpc('vitalis_webhook_status');
    const scheduled=await owner.admin.rpc('vitalis_reconcile_status');
-   return json({scheduled_reconciliation:scheduled.error?null:scheduled.data?.[0]??null,webhook_delivery:webhook.error?null:webhook.data?.[0]??null,configured:true,connected:!!current,scopes:current?.scopes??[],verified_at:current?.verified_at??null,refresh_expires_at:current?.refresh_expires_at??null,ingestion_enabled:false});
+   const sizing=await owner.admin.rpc('vitalis_sizing_status');
+   const chunks=await owner.admin.rpc('vitalis_chunk_status');
+   return json({sizing_chunks:chunks.error?null:chunks.data,storage_sizing:sizing.error?null:sizing.data,scheduled_reconciliation:scheduled.error?null:scheduled.data?.[0]??null,webhook_delivery:webhook.error?null:webhook.data?.[0]??null,configured:true,connected:!!current,scopes:current?.scopes??[],verified_at:current?.verified_at??null,refresh_expires_at:current?.refresh_expires_at??null,ingestion_enabled:false});
   }
   if(!c)return json({error:'Google Health not configured'},503);
   const keys=await makeKeys(c.key);

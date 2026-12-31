@@ -35,6 +35,56 @@ test('reconciliation ticket is one-use, gate defaults off, owner lease prevents 
  assert.equal(await scalar('select vitalis_private.dispatch_reconciliation_probe()'),false);
  assert.equal(await scalar("select has_function_privilege('anon','public.vitalis_reconcile_claim(text)','execute')"),false);
  assert.equal(await scalar("select has_function_privilege('authenticated','public.vitalis_reconcile_status()','execute')"),false);
+
+ await db.exec(fs.readFileSync('supabase/schema/storage-sizing.sql','utf8'));
+ await db.exec("insert into vitalis_private.sizing_day(sample_day) values(current_date-1)");
+ const sizingDay=await scalar("select (current_date-1)::text");
+ assert.equal(await scalar('select vitalis_private.dispatch_storage_sizing($1::date)',[sizingDay]),true);
+ assert.equal(await scalar('select vitalis_private.dispatch_storage_sizing($1::date)',[sizingDay]),false);
+ assert.equal(await scalar('select public.vitalis_refresh_lease($1,$2)',[owner,session]),null);
+ const sizingDigest=await scalar("select encode(sha256(convert_to(substring(headers->>'Authorization' from 8),'UTF8')),'hex') from net.synthetic_queue order by id desc limit 1");
+ assert.equal((await db.query('select * from public.vitalis_sizing_claim($1)',['b'.repeat(64)])).rows.length,0);
+ const sr=(await db.query('select * from public.vitalis_sizing_claim($1)',[sizingDigest])).rows[0];
+ assert.ok(sr.job_id);
+ assert.equal((await db.query('select * from public.vitalis_sizing_claim($1)',[sizingDigest])).rows.length,0);
+ const {streams}=await import('../supabase/functions/vitalis-google-health/probes.mjs');
+ const summaries=streams.map(s=>({stream:s[0],records:1,response_bytes:100,pages:1,state:'complete'}));
+ assert.equal(await scalar('select public.vitalis_sizing_finish($1,$2::jsonb)',[sr.job_id,JSON.stringify(summaries)]),false);
+ assert.equal(await scalar('select public.vitalis_sizing_refresh($1,$2,$3,$4,$5,$6)',[sr.job_id,owner,tag,'y'.repeat(40),'z'.repeat(40),scope]),true);
+ assert.equal(await scalar('select public.vitalis_sizing_finish($1,$2::jsonb)',[sr.job_id,JSON.stringify(summaries)]),true);
+ assert.equal(await scalar('select state from vitalis_private.sizing_day'),'complete');
+ assert.equal(await scalar('select records from public.vitalis_sizing_status()'),10);
+ assert.equal(await scalar('select manual_lease from vitalis_private.reconciliation_probe'),null);
+ await db.exec(fs.readFileSync('supabase/schema/storage-sizing-refine.sql','utf8'));
+ await db.exec("update vitalis_private.sizing_day set state='pending',refresh_verified=false");
+ assert.equal(await scalar('select vitalis_private.dispatch_storage_sizing($1::date)',[sizingDay]),true);
+ const retryDigest=await scalar("select encode(sha256(convert_to(substring(headers->>'Authorization' from 8),'UTF8')),'hex') from net.synthetic_queue order by id desc limit 1");
+ const retry=(await db.query('select * from public.vitalis_sizing_claim($1)',[retryDigest])).rows[0];
+ assert.equal(await scalar('select public.vitalis_sizing_refresh($1,$2,$3,$4,$5,$6)',[retry.job_id,owner,tag,'z'.repeat(40),'q'.repeat(40),scope]),true);
+ summaries.find(x=>x.stream==='heart-rate').records=12000;
+ summaries.find(x=>x.stream==='heart-rate').pages=15;
+ assert.equal(await scalar('select public.vitalis_sizing_finish($1,$2::jsonb)',[retry.job_id,JSON.stringify(summaries)]),true);
+ assert.equal(await scalar('select records from public.vitalis_sizing_status()'),12009);
+ await db.exec("create schema cron;create function cron.unschedule(text) returns boolean language sql as $$select true$$");
+ await db.exec(fs.readFileSync('supabase/schema/storage-sizing-chunks.sql','utf8').replace("if extract(hour from now() at time zone 'UTC')::integer%6=0 and extract(minute from now() at time zone 'UTC') between 12 and 17 then return false; end if;",''));
+ await db.exec("insert into vitalis_private.sizing_chunk(sample_day,segment) values(current_date-1,-1),(current_date-1,0)");
+ // Simulate dispatcher in a non-clashing time by using static mock time only for the priority guard.
+ assert.equal(await scalar('select vitalis_private.dispatch_sizing_chunk()'),true);
+ const chunkDigest=await scalar("select encode(sha256(convert_to(substring(headers->>'Authorization' from 8),'UTF8')),'hex') from net.synthetic_queue order by id desc limit 1");
+ assert.equal((await db.query('select * from public.vitalis_chunk_claim($1)',['f'.repeat(64)])).rows.length,0);
+ const cr=(await db.query('select * from public.vitalis_chunk_claim($1)',[chunkDigest])).rows[0];
+ assert.equal((await db.query('select * from public.vitalis_chunk_claim($1)',[chunkDigest])).rows.length,0);
+ assert.equal(await scalar('select public.vitalis_chunk_refresh($1,$2,$3,$4,$5,$6)',[cr.job_id,owner,tag,'q'.repeat(40),'v'.repeat(40),scope]),true);
+ const nonHR=summaries.filter(s=>s.stream!=='heart-rate');
+ assert.equal(await scalar('select public.vitalis_chunk_finish($1,$2::jsonb)',[cr.job_id,JSON.stringify(nonHR)]),true);
+ assert.equal(await scalar('select complete_chunks from public.vitalis_chunk_status()'),1);
+ assert.equal(await scalar('select vitalis_private.dispatch_sizing_chunk()'),false);
+ assert.equal(await scalar("select has_function_privilege('anon','public.vitalis_chunk_claim(text)','execute')"),false);
+ assert.equal(await scalar("select has_function_privilege('authenticated','public.vitalis_chunk_status()','execute')"),false);
+
+
+ assert.equal(await scalar("select has_function_privilege('anon','public.vitalis_sizing_claim(text)','execute')"),false);
+ assert.equal(await scalar("select has_function_privilege('authenticated','public.vitalis_sizing_status()','execute')"),false);
  assert.equal(await scalar('select ingest_enabled from vitalis_private.integration_control'),false);
  }finally{await db.close()}
 });

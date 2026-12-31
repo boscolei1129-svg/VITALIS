@@ -84,3 +84,42 @@ export async function reconciliationProbe(token,scopes,now=new Date(),request=fe
  const state=[sleepState,stepsState].every(s=>s.startsWith('complete_'))?'complete':'partial';
  return {sleepState,stepsState,state};
 }
+
+// One complete day, with high-volume physical streams partitioned into nonoverlapping
+// 3-hour heart-rate windows and 12-hour windows for other high-volume streams. All summaries are typed; page limit in any partition is incomplete.
+export async function storageSizingDay(token,scopes,day,request=fetch){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||new Date(day+'T00:00:00Z').toISOString().slice(0,10)!==day)throw Error('invalid day');
+ const start=new Date(day+'T00:00:00Z'),mid=new Date(start.getTime()+43200000),end=new Date(start.getTime()+86400000);
+ const grouped=[];
+ for(const stream of streams){
+  const high=stream[1].includes('physical_time')||stream[1]==='interval.start_time';
+  const boundaries=stream[0]==='heart-rate'?Array.from({length:9},(_,i)=>new Date(start.getTime()+i*10800000)):high?[start,mid,end]:[start,end];
+  grouped.push(boundaries.slice(0,-1).map((x,i)=>({stream,window:{start:x.toISOString(),end:boundaries[i+1].toISOString()}})));
+ }
+ const tasks=grouped.flat(),results=[];
+ for(let i=0;i<tasks.length;i+=4)results.push(...await Promise.all(tasks.slice(i,i+4).map(t=>sampleStream(t.stream,t.window,token,scopes,'list',request))));
+ return streams.map(s=>{
+  const parts=results.filter(x=>x.type===s[0]);
+  const failure=parts.find(x=>x.state!=='complete');
+  return {stream:s[0],records:parts.reduce((n,x)=>n+x.count,0),response_bytes:parts.reduce((n,x)=>n+x.bytes,0),pages:parts.reduce((n,x)=>n+x.pages,0),state:failure?(failure.state.startsWith('http_')?'http_error':failure.state):'complete'};
+ });
+}
+
+// Paused between jobs by the database. HR is restricted to six 30-minute
+// windows per 3-hour task; non-HR data gets its own independent task.
+export async function storageSizingChunk(token,scopes,day,segment,request=fetch){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||new Date(day+'T00:00:00Z').toISOString().slice(0,10)!==day||!Number.isInteger(segment)||segment< -1||segment>7)throw Error('invalid chunk');
+ const start=new Date(day+'T00:00:00Z').getTime(),tasks=[],chosen=segment===-1?streams.filter(s=>s[0]!=='heart-rate'):streams.filter(s=>s[0]==='heart-rate');
+ for(const stream of chosen){
+  const physical=stream[1].includes('physical_time')||stream[1]==='interval.start_time';
+  const offsets=segment>=0?Array.from({length:7},(_,i)=>segment*10800000+i*1800000):physical?[0,43200000,86400000]:[0,86400000];
+  for(let i=0;i<offsets.length-1;i++)tasks.push({stream,window:{start:new Date(start+offsets[i]).toISOString(),end:new Date(start+offsets[i+1]).toISOString()}});
+ }
+ const results=[];
+ // Two concurrent requests, every query bounded. Do not retry a throttled query inside the worker.
+ for(let i=0;i<tasks.length;i+=2)results.push(...await Promise.all(tasks.slice(i,i+2).map(t=>sampleStream(t.stream,t.window,token,scopes,'list',request))));
+ return chosen.map(s=>{
+  const parts=results.filter(x=>x.type===s[0]),failure=parts.find(x=>x.state!=='complete');
+  return {stream:s[0],records:parts.reduce((n,x)=>n+x.count,0),response_bytes:parts.reduce((n,x)=>n+x.bytes,0),state:failure?(failure.state.startsWith('http_')?'http_error':failure.state):'complete'};
+ });
+}

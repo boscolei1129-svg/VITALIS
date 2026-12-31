@@ -22,3 +22,6 @@ In Settings, an authenticated owner can run authorization and token renewal veri
 
 ## Integration verification (M1, v0.1.3)
 Settings → Google Health → Integration verification offers bounded storage sizing and synthetic encrypted archive upload/restore. The new webhook receiver is pending a private secret and real Google subscriber registration. Nothing stores health measurements. See `docs/security-gate.md`.
+
+## Scheduled diagnostics (M1, v0.1.5)
+Sleep and steps reconciliation has passed a live autonomous diagnostic. The temporary paced capacity verification is independent of production ingestion, and its private progress is visible in Settings. It stores only counts, byte sizes and completion flags. The sizing queue stops automatically after completion or repeated failures. No production health records are stored.
