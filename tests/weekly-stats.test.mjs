@@ -12,3 +12,11 @@ test('seven date median omits gaps and keeps genuine zero, even samples and flat
 test('session comparison uses exact minutes and rejects missing or invalid inputs',()=>{
  for(const [h,m,out] of [['07','11',0],['7','10',1],['7','12',-1],['','0',null],['24','01',null],['2','60',null],['-1','0',null]])assert.equal(compareMinutes(431,h,m),out);
 });
+import {timedSleep} from '../src/weekly-stats.ts';
+test('stage time sums exact intervals before rounding once, omits awake and restless',()=>{
+ assert.deepEqual(timedSleep(180000,[[0,45000,'LIGHT'],[45000,105000,'DEEP'],[105000,150000,'REM'],[150000,180000,'AWAKE']]),{minutes:2,seconds:30,nearest:3});
+ assert.deepEqual(timedSleep(180000,[[0,149999,'ASLEEP'],[149999,180000,'RESTLESS']]),{minutes:2,seconds:29.999,nearest:2});
+});
+test('incomplete, mixed, unknown or overlapping primary stages never explain a mismatch',()=>{
+ for(const s of [null,[],[[1,100,'LIGHT']],[[0,99,'LIGHT']],[[0,70,'REM'],[60,100,'DEEP']],[[0,100,'OTHER']],[[0,50,'LIGHT'],[50,100,'ASLEEP']]])assert.equal(timedSleep(100,s),null);
+});

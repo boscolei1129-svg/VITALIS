@@ -127,3 +127,7 @@ The interactive chart uses elapsed milliseconds from source session start. It sh
 ## M2 · Sleep minute reconciliation
 
 A source comparison discrepancy reopened the blanket duration agreement claim. Use Google Health's reconciled sessions and prefer the provider's minutesAsleep field. Explicitly label stage-based fallback values. An optional list lookup compares only one exact matching interval and wake date. An ambiguous, missing or failed raw lookup cannot replace the reconciled total. The session comparison shows the source, available alternatives and signed difference locally. No tolerance, correction constant or manually entered duration changes a source value. Agreement of checked examples cannot establish general sensor accuracy.
+
+## M2 · Local timing check
+
+For a complete, contiguous session, add primary sleep-stage intervals in milliseconds before rounding once to the nearest minute for comparison only. Omit awake and classic restless segments. Brief awakening overlays are separate and are never subtracted a second time. Suppress the diagnostic when coverage or staging is ambiguous. A match suggests a possible rounding difference but cannot establish the provider app's calculation. Leave the provider total and weekly mean unchanged. No extra network request or persisted comparison is required.

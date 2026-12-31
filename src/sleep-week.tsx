@@ -1,5 +1,5 @@
 import {Timeline,type TimelineData} from './timeline';
-import {series,compareMinutes} from './weekly-stats';
+import {series,compareMinutes,timedSleep} from './weekly-stats';
 import {useState} from 'react';
 import {backend} from './backend';
 import './sleep-week.css';
@@ -22,16 +22,24 @@ function Compare({night}:{night:Night}){
  const source=minuteSource==='summary'?'Google reconciled total':minuteSource==='stages'?'Calculated from stages':'Session total';
  const [hours,h]=useState(''),[minutes,m]=useState('');
  const delta=compareMinutes(asleep,hours,minutes);
+ const timed=timedSleep(Date.parse(night.end)-Date.parse(night.start),night.segments);
+ const entered=delta===null?null:asleep-delta;
+ const finding=listMinutes===entered?'Your entry matches the raw session.':
+  stageSum===entered?'Your entry matches the combined stages.':
+  !timed?'Timing check unavailable. The timeline is missing, incomplete or inconsistent.':
+  timed.nearest===entered?(timed.seconds===0?'The timed intervals match your entry exactly.':'Your entry matches the timeline rounded to the nearest minute. This is one possible explanation.'):
+  'Rounding the full timeline to the nearest minute does not reproduce your entry.';
  return <details className="compare"><summary>Compare with Google Health</summary>
  <p>{source} · {asleep} min</p>
  {minuteSource&&<p>{listMinutes===undefined?'No unique raw session available to compare.':listMinutes===asleep?'Raw and reconciled durations agree.':'Raw session · '+listMinutes+' min'}</p>}
  {minuteSource==='summary'&&stageSum!==undefined&&<p>Sleep stages combined · {stageSum} min</p>}
+ {timed&&<p>Timed sleep stages · {timed.minutes} min {timed.seconds} s<br/>Nearest minute · {timed.nearest} min</p>}
  <p>Enter the time asleep for this same session. Use the sleep total excluding awake time. This check stays on your device.</p>
  <div><label>Hours<input inputMode="numeric" autoComplete="off" maxLength={2} value={hours} onChange={e=>h(e.target.value)}/></label>
  <label>Minutes<input inputMode="numeric" autoComplete="off" maxLength={2} value={minutes} onChange={e=>m(e.target.value)}/></label>
  <button className="text-btn" onClick={()=>{h('');m('')}}>Reset</button></div>
  <p role="status">{hours&&minutes?(delta===null?'Enter a duration up to 24 hours with minutes from 0 to 59.':delta===0?'Time asleep matches to the minute.':'VITALIS shows '+Math.abs(delta)+' min '+(delta>0?'more.':'less.')):''}</p>
- {delta!=null&&delta!==0&&<p>{listMinutes===asleep-delta?'Your entry matches the raw session.':stageSum===asleep-delta?'Your entry matches the combined stages.':'Check the same wake date and session after refreshing.'} The difference remains flagged.</p>}
+ {delta!=null&&delta!==0&&<p>{finding} VITALIS keeps the original total.</p>}
  </details>
 }
 function VitalTrend({days,index,pick}:{days:Day[];index:number;pick:(i:number)=>void}){

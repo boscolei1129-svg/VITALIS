@@ -13,3 +13,21 @@ export function compareMinutes(reference:number,hours:string,minutes:string){
  const total=Number(hours)*60+Number(minutes);
  return total>1440?null:reference-total;
 }
+
+// Local display diagnostic only. Require contiguous coverage and one staging model.
+// Brief-awakening overlays are not additional primary stage intervals.
+export function timedSleep(span:number,segments?:[number,number,string][]|null){
+ if(!segments?.length||!Number.isSafeInteger(span)||span<=0||span>86400000)return null;
+ let cursor=0,elapsed=0,classic=false,staged=false;
+ for(const [a,b,t] of segments){
+  if(a!==cursor||!Number.isSafeInteger(b)||b<=a||b>span)return null;
+  cursor=b;
+  if(t==='AWAKE')continue;
+  if(t==='ASLEEP'||t==='RESTLESS')classic=true;
+  else if(['REM','DEEP','LIGHT'].includes(t))staged=true;
+  else return null;
+  if(t!=='RESTLESS')elapsed+=b-a;
+ }
+ if(cursor!==span||(classic&&staged))return null;
+ return {minutes:Math.floor(elapsed/60000),seconds:(elapsed%60000)/1000,nearest:Math.round(elapsed/60000)};
+}

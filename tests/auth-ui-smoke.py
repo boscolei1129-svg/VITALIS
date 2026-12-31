@@ -64,6 +64,8 @@ with sync_playwright() as pw:
     if state.get('sleep_failed'):return respond(dict(zone='UTC',days=days,failed=['sleep'],sleepIssues=['summary']))
     days[1]['vitals']={'hrv':42.5}
     days[-1].update(vitals={'hrv':46.5},sessions=[dict(start='2026-12-30T23:00:00Z',end='2026-12-31T07:00:00Z',main=True,nap=False,asleep=431,minuteSource='summary',listMinutes=430,segments=[[0,600000,'LIGHT'],[600000,800000,'REM'],[1000000,28800000,'DEEP']],brief=[[20000,30000,'BRIEF']],stages={'REM':90,'LIGHT':270,'DEEP':71})])
+    if state.get('full_stages'):
+     days[-1]['sessions'][0]['segments']=[[0,25890000,'LIGHT'],[25890000,28800000,'AWAKE']]
     return respond(dict(zone='UTC',days=days,failed=['oxygen']))
    if action=='synthetic_export':
     fixture=''.join(json.dumps(dict(synthetic=True,sequence=i,value=(i*17)%113,time=1700000000+i*60),separators=(',',':'))+chr(10) for i in range(10000))
@@ -119,6 +121,7 @@ with sync_playwright() as pw:
  wait_text('Google reconciled total · 431 min')
  page.get_by_label('Minutes',exact=True).fill('12')
  wait_text('VITALIS shows 1 min less.')
+ wait_text('Timing check unavailable.')
  page.get_by_label('Minutes',exact=True).fill('10')
  wait_text('Your entry matches the raw session.')
  page.locator('.series button').nth(1).click()
@@ -138,8 +141,14 @@ with sync_playwright() as pw:
  assert '0 of 7 nights' not in page.content()
  assert page.locator('.night-bars i').count()==0
  state['sleep_failed']=False
+ state['full_stages']=True
  page.get_by_role('button',name='Refresh',exact=True).click()
  wait_text('7h 11m asleep')
+ page.locator('.compare summary').click()
+ wait_text('Timed sleep stages · 431 min 30 s')
+ page.get_by_label('Hours',exact=True).fill('7')
+ page.get_by_label('Minutes',exact=True).fill('12')
+ wait_text('Your entry matches the timeline rounded')
  assert page.evaluate('localStorage.length+sessionStorage.length')==0
  page.locator('button:visible').filter(has_text='Today').first.click()
  print('PASS private sleep week, gaps, clear and navigation')
