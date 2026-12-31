@@ -10,3 +10,7 @@ dist/
 *token*.json
 archives/
 private/
+
+# Private recovery drill files
+*.backup
+*.key

@@ -21,3 +21,13 @@ test('paced sizing strictly separates heart-rate segments and non-HR streams',as
  assert.equal(result.length,1);assert.equal(result[0].records,6);assert.equal(urls.length,6);assert.match(urls[0].searchParams.get('filter'),/2026-12-28T21:00:00.000Z/);assert.match(urls[5].searchParams.get('filter'),/2026-12-29T00:00:00.000Z/);
  urls.length=0;const rest=await storageSizingChunk('mock',scopes,'2026-12-28',-1,mock);assert.equal(rest.length,9);assert.equal(rest.every(x=>x.state==='complete'),true);assert.ok(!urls.some(u=>u.pathname.includes('/heart-rate/')));
 });
+test('export requires a verified synthetic object with the pinned independent digest',async()=>{
+ const {exportSynthetic}=await import('../supabase/functions/vitalis-google-health/probes.mjs');
+ const {createHash}=await import('node:crypto');
+ const key=randomBytes(32).toString('base64'),bytes=makeArchive(key);
+ const source=exportSynthetic(bytes,key);
+ assert.equal(Buffer.byteLength(source),639154);
+ assert.equal(createHash('sha256').update(source).digest('hex'),'acb295ac7e0d1dfa55a490c52b8f54e4f66fc707889eadcc878a279071fbe309');
+ assert.throws(()=>exportSynthetic(bytes,randomBytes(32).toString('base64')));
+ assert.throws(()=>exportSynthetic(bytes.subarray(0,-1),key));
+});

@@ -63,13 +63,18 @@ export function makeArchive(root){
  const data=Buffer.concat([cipher.update(gzipSync(input)),cipher.final()]);
  return Buffer.from(JSON.stringify({manifest,nonce:nonce.toString('base64'),ciphertext:data.toString('base64'),tag:cipher.getAuthTag().toString('base64')}));
 }
-export function restoreArchive(input,root){
+function verifiedSource(input,root){
  if(input.length>1024*1024)throw Error('archive cap');
  const {manifest,nonce,ciphertext,tag}=JSON.parse(Buffer.from(input).toString('utf8'));
  if(manifest.format!=='vitalis-M1-synthetic-archive-v1'||!Number.isSafeInteger(manifest.bytes)||manifest.bytes<1||manifest.bytes>1024*1024||!/^[0-9a-f]{64}$/.test(manifest.sha256))throw Error('manifest');
  const d=createDecipheriv('aes-256-gcm',archiveKey(root),Buffer.from(nonce,'base64'));d.setAAD(Buffer.from(JSON.stringify(manifest)));d.setAuthTag(Buffer.from(tag,'base64'));
  const raw=gunzipSync(Buffer.concat([d.update(Buffer.from(ciphertext,'base64')),d.final()]),{maxOutputLength:manifest.bytes});
  const expected=source();if(raw.length!==manifest.bytes||sha(raw)!==manifest.sha256||raw.length!==expected.length||!timingSafeEqual(raw,expected))throw Error('not exact');
+ return raw;
+}
+export function exportSynthetic(input,root){return verifiedSource(input,root).toString("utf8")}
+export function restoreArchive(input,root){
+ const raw=verifiedSource(input,root);
  return {verified:true,source_bytes:raw.length,archive_bytes:input.length,record_count:10000};
 }
 

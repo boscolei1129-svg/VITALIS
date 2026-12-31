@@ -1,6 +1,6 @@
 import {createClient} from '@supabase/supabase-js';
 import {OAuth2Client,CodeChallengeMethod} from 'google-auth-library';
-import {storageSample,makeArchive,restoreArchive,reconciliationProbe,storageSizingDay,storageSizingChunk} from './probes.mjs';
+import {exportSynthetic,storageSample,makeArchive,restoreArchive,reconciliationProbe,storageSizingDay,storageSizingChunk} from './probes.mjs';
 import {digest,randomState,makeKeys,seal,unseal,identityTag} from './crypto.ts';
 const APP='https://boscolei1129-svg.github.io/VITALIS/';
 const ORIGIN='https://boscolei1129-svg.github.io';
@@ -215,6 +215,7 @@ Deno.serve(async(req)=>{
   const owner=await authOwner(req);if(!owner)return json({error:'Owner MFA required'},401);
   const raw=await req.text();if(raw.length>256)return json({error:'Invalid request'},400);
   const {action}=JSON.parse(raw);
+  if(action==='session_check')return json({live:true});
   const c=configuration();
   if(action==='status'){
    if(!c)return json({configured:false,connected:false,ingestion_enabled:false});
@@ -259,7 +260,7 @@ Deno.serve(async(req)=>{
    return json({verified:true,ingestion_enabled:false});
    }finally{await releaseManual(owner.admin,lease)}
   }
-  if(action==='archive_upload'||action==='archive_restore'){
+  if(action==='archive_upload'||action==='archive_restore'||action==='synthetic_export'){
    const bucket='vitalis-m1-probes',path='synthetic/restore-v1.json';
    const current=await load(owner.admin,owner.owner,owner.session);if(!current)return json({error:'No active connection'},409);
    if(action==='archive_upload'){
@@ -279,6 +280,11 @@ Deno.serve(async(req)=>{
    }
    const info=await owner.admin.storage.getBucket(bucket);if(info.error||info.data.public)throw Error('bucket');
    const result=await owner.admin.storage.from(bucket).download(path);if(result.error)throw Error('archive download');
+   if(action==='synthetic_export'){
+    // verifiedSource only returns bytes identical to the fixed public test fixture.
+    const fixture=exportSynthetic(new Uint8Array(await result.data.arrayBuffer()),c.key);
+    return new Response(fixture,{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
+   }
    return json({...restoreArchive(new Uint8Array(await result.data.arrayBuffer()),c.key),synthetic:true,ingestion_enabled:false});
   }
   return json({error:'Unknown action'},400);

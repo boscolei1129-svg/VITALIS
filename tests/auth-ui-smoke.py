@@ -16,7 +16,7 @@ def enc(x):return base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstr
 def token(aal):return enc({'alg':'HS256','typ':'JWT'})+'.'+enc({'sub':uid,'role':'authenticated','aal':aal,'iat':int(time.time()),'exp':int(time.time())+3600,'amr':[{'method':'password','timestamp':int(time.time())}]})+'.'+('A'*43)
 with sync_playwright() as pw:
  browser=pw.chromium.launch(executable_path=os.environ.get('VITALIS_CHROMIUM_EXECUTABLE') or None,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
- context=browser.new_context(viewport={'width':390,'height':844},service_workers='block')
+ context=browser.new_context(viewport={'width':int(os.environ.get('VITALIS_TEST_WIDTH','390')),'height':844},service_workers='block')
  state={'verified':False,'pending':False,'owner':True,'aal':'aal1','owner_reads':0}
  def user():
   return {'id':uid,'aud':'authenticated','role':'authenticated','email':fake_email,'email_confirmed_at':'2026-01-01T00:00:00Z','created_at':'2026-01-01T00:00:00Z','app_metadata':{'provider':'email','providers':['email']},'user_metadata':{},'factors':[{'id':fid,'friendly_name':'VITALIS','factor_type':'totp','status':'verified' if state['verified'] else 'unverified','created_at':'2026-01-01T00:00:00Z','updated_at':'2026-01-01T00:00:00Z'}] if state['verified'] or state['pending'] else []}
@@ -28,7 +28,7 @@ with sync_playwright() as pw:
    route.fulfill(status=status,headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, OPTIONS, DELETE','content-type':'application/json'},body=json.dumps(data))
   if method=='OPTIONS':return respond({})
   if path=='/auth/v1/token' and method=='POST':
-   state['aal']='aal1';return respond(session())
+   state['signedout']=False;state['aal']='aal1';return respond(session())
   if path=='/auth/v1/user' and method=='GET':return respond(user())
   if path=='/auth/v1/factors' and method=='POST':
    state['pending']=True
@@ -44,9 +44,16 @@ with sync_playwright() as pw:
   if path=='/functions/v1/vitalis-google-health' and method=='POST':
    assert state['aal']=='aal2' and state['owner']
    action=(request.post_data_json or {}).get('action')
+   if action=='session_check':
+    assert request.headers['authorization'].startswith('Bearer ')
+    if state.get('signedout'):return respond({'error':'Owner MFA required'},401)
+    return respond({'live':True})
+   if action=='synthetic_export':
+    fixture=''.join(json.dumps(dict(synthetic=True,sequence=i,value=(i*17)%113,time=1700000000+i*60),separators=(',',':'))+chr(10) for i in range(10000))
+    return route.fulfill(status=200,headers={'access-control-allow-origin':'*','content-type':'text/plain; charset=utf-8'},body=fixture)
    if action=='status':return respond({'configured':True,'connected':False,'ingestion_enabled':False})
    if action=='start':return respond({'authorization_url':'https://accounts.google.com/o/oauth2/v2/auth?state=synthetic','expires_in':600})
-  if path=='/auth/v1/logout' and method=='POST':return route.fulfill(status=204,headers={'access-control-allow-origin':'*'})
+  if path=='/auth/v1/logout' and method=='POST':state['signedout']=True;return route.fulfill(status=204,headers={'access-control-allow-origin':'*'})
   unexpected.append((method,path));return respond({'message':'unexpected synthetic endpoint'},404)
  def restrict(route):
   # No real Auth calls, no third-party network and no real credentials.
@@ -83,6 +90,30 @@ with sync_playwright() as pw:
  link.wait_for(timeout=8000)
  assert link.get_attribute('href').startswith('https://accounts.google.com/o/oauth2/v2/auth?')
  assert link.get_attribute('rel')=='noopener noreferrer'
+ page.get_by_role('button',name='Prepare recovery files').click()
+ wait_text('Cloud copy verified')
+ import tempfile
+ with tempfile.TemporaryDirectory() as folder:
+  for label,name in [('Save test backup','fixture.backup'),('Save test key','fixture.key')]:
+   with page.expect_download(timeout=5000) as download:page.get_by_role('button',name=label).click()
+   download.value.save_as(Path(folder)/name)
+  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  page.get_by_role('button',name='Sign out and verify').click()
+  wait_text('Sign-out verified.')
+  page.reload();login()
+  page.get_by_label('Authentication code').fill('123456')
+  page.get_by_role('button',name='Verify',exact=True).click()
+  wait_text('Private session · live ingestion disabled')
+  page.get_by_role('button',name='Settings',exact=True).first.click()
+  page.get_by_label('Test backup',exact=True).set_input_files(Path(folder)/'fixture.backup')
+  page.get_by_label('Test key',exact=True).set_input_files({'name':'wrong.key','mimeType':'application/octet-stream','buffer':bytes(32)})
+  page.get_by_role('button',name='Verify saved files').click()
+  wait_text('Verification failed. Select')
+  page.get_by_label('Test key',exact=True).set_input_files(Path(folder)/'fixture.key')
+  page.get_by_role('button',name='Verify saved files').click()
+  wait_text('Verified all 10,000')
+  assert page.evaluate('localStorage.length')==0
+  print('PASS local encrypted export, logout denial, fresh sign-in, wrong key rejection, independent restore')
  page.reload();page.get_by_label('Email',exact=True).wait_for(timeout=8000)
  state['owner']=False
  login();assert not page.get_by_role('button',name='Set up authenticator').is_visible()
