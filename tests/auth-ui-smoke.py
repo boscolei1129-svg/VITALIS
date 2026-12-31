@@ -95,6 +95,9 @@ with sync_playwright() as pw:
   if req.startswith('https://epmjdxoqcoefatsufioi.supabase.co/'):return mock(route)
   return route.abort()
  context.route('**/*',restrict)
+ context.add_init_script('''window.showDirectoryPicker=async()=>navigator.storage.getDirectory();
+ const schedule=window.setInterval.bind(window);
+ window.setInterval=(f,ms,...args)=>{if(ms===21600000)window.testTick=f;return schedule(f,ms,...args)};''')
  page=context.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
  def wait_text(t):page.get_by_text(t,exact=False).first.wait_for(timeout=8000)
  def login():
@@ -253,6 +256,15 @@ with sync_playwright() as pw:
  wait_text('Cloud copy verified')
  import tempfile
  with tempfile.TemporaryDirectory() as folder:
+  state['denied_week']=False
+  state['full_stages']=True
+  state['corrected']=False
+  with page.expect_download() as keyfile:page.get_by_role('button',name='Download new weekly key').click()
+  keyfile.value.save_as(Path(folder)/'test.vkey')
+  page.get_by_label('Open weekly key').set_input_files(Path(folder)/'test.vkey')
+  with page.expect_download() as weekfile:page.get_by_role('button',name='Download encrypted week').click()
+  weekfile.value.save_as(Path(folder)/'test.vweek')
+  assert b'2026-12-31' not in (Path(folder)/'test.vweek').read_bytes()
   for label,name in [('Save test backup','fixture.backup'),('Save test key','fixture.key')]:
    with page.expect_download(timeout=5000) as download:page.get_by_role('button',name=label).click()
    download.value.save_as(Path(folder)/name)
@@ -264,6 +276,23 @@ with sync_playwright() as pw:
   page.get_by_role('button',name='Verify',exact=True).click()
   wait_text('Private session · live ingestion disabled')
   page.get_by_role('button',name='Settings',exact=True).first.click()
+  page.get_by_label('Open weekly key').set_input_files(Path(folder)/'test.vkey')
+  page.get_by_label('Restore weekly file').set_input_files(Path(folder)/'test.vweek')
+  wait_text('Saved copy verified and restored')
+  page.get_by_role('button',name='Choose folder and start').click()
+  wait_text('Encrypted copy written and restored')
+  page.get_by_role('button',name='Check for changes now').click()
+  wait_text('No duplicate written')
+  state['corrected']=True
+  page.evaluate('window.testTick()')
+  wait_text('Changed source dates · 2026-12-26')
+  assert page.evaluate('async()=>{let n=0;for await(const f of (await navigator.storage.getDirectory()).keys())n++;return n}')==2
+  state['full_stages']=False
+  page.get_by_role('button',name='Check for changes now').click()
+  wait_text('Incomplete or conflicting read')
+  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  page.get_by_role('button',name='Lock and clear backup view').click()
+  print('PASS weekly key, saved restore, readback, deduplication, late correction, partial stop')
   page.get_by_label('Test backup',exact=True).set_input_files(Path(folder)/'fixture.backup')
   page.get_by_label('Test key',exact=True).set_input_files({'name':'wrong.key','mimeType':'application/octet-stream','buffer':bytes(32)})
   page.get_by_role('button',name='Verify saved files').click()
