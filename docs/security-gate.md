@@ -85,3 +85,9 @@ Run npm test to reproduce the isolated PostgreSQL benchmark. Each fixture packs 
 The JavaScript codec accepts a single sorted stream per call. The caller must isolate owner, stream, source, unit, scale and revision. No rounding, dropping fields or downsampling is permitted. Unsupported inputs require another representation. Original source responses must remain recoverable independently.
 
 For sensitivity analysis, budget 16 bytes per dense reading and provisionally 154 per other record, then add current database size. This excludes archive objects, operational growth, revisions, sparse blocks and variable payload costs. Measure the actual schema and encrypted archives before changing the 30-day cache plan. No production migration or retention change is included. Require independent recovery, capacity checks and sustained token renewal before ingestion.
+
+## M1 · Windows laptop copy
+
+Use a private local folder outside synced storage. Keep scripts/VITALIS-Recovery.html alongside the encrypted synthetic .backup copy for independent offline verification. Keep the corresponding .key separately accessible. Open the local HTML file in Edge or Chrome and select the two files. Only the M1 synthetic export format is accepted. Test with the network disconnected. Report only the outcome.
+
+Run python tests/offline-recovery.py with Playwright and VITALIS_CHROMIUM_EXECUTABLE set to Chromium. This tests the browser reader with generated files, including damage and key mismatch. The reader cannot establish where files are stored, verify Windows disk encryption or ensure durable key custody. This manual copy has no background schedule. Production archival and deletion remain disabled pending separate checks.

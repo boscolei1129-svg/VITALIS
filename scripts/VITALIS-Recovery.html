@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VITALIS · Offline recovery</title>
+<style>
+*{box-sizing:border-box}body{color-scheme:dark;background:#080e1c;color:#f4f7ff;font:16px/1.55 system-ui;margin:0;padding:6vh 16px}
+main{max-width:550px;margin:auto;background:linear-gradient(145deg,#16243e,#101728);border:1px solid #2a3952;border-radius:28px;padding:clamp(18px,5vw,36px)}
+strong{letter-spacing:.18em;color:#87e4d6;font-size:13px}h1{font-size:28px;margin:16px 0 0}p{color:#bdcde7}
+label,input,button{display:block;width:100%}label{margin-top:20px;font-weight:600}
+input{border:1px solid #425576;padding:11px;border-radius:12px;margin-top:6px}
+button{margin-top:26px;border:0;border-radius:14px;font:inherit;font-weight:650;padding:14px;background:#91e3d8;color:#081628;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}output{display:block;margin-top:16px}output[data-pass=true]{color:#91e3d8}
+</style>
+<main>
+<strong>VITALIS · OFFLINE</strong>
+<h1>Check your laptop backup</h1>
+<p>Test files only. Choose the encrypted copy from your local VITALIS folder and its matching test key from a separate location. Both stay on this device.</p>
+<label>1 · Laptop copy<input type="file" id="archive" accept=".backup"></label>
+<label>2 · Separate test key<input type="file" id="secret" accept=".key"></label>
+<button disabled>Verify 10,000 test records</button>
+<output role="status" aria-live="polite"></output>
+</main>
+<script>
+'use strict';
+const [archive,secret]=document.querySelectorAll('input');
+const button=document.querySelector('button'),statusLine=document.querySelector('output');
+const supported=location.protocol==='file:' && !!globalThis.crypto?.subtle;
+function reset(){
+ statusLine.textContent=supported?'':'Save this page and open the local HTML file in Chrome or Edge.';
+ statusLine.dataset.pass='false';
+ button.disabled=!supported||!archive.files.length||!secret.files.length;
+}
+archive.onchange=secret.onchange=reset;
+reset();
+button.onclick=async()=>{
+ if(button.disabled)return;
+ button.disabled=archive.disabled=secret.disabled=true;
+ statusLine.textContent='Checking the saved copy…';
+ try{
+  const a=archive.files[0],k=secret.files[0];
+  if(a.size!==639182||k.size!==32)throw Error();
+  const bytes=new Uint8Array(await a.arrayBuffer()),raw=new Uint8Array(await k.arrayBuffer());
+  let key;
+  try{key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt'])}finally{raw.fill(0)}
+  const plain=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12),
+   additionalData:new TextEncoder().encode('VITALIS M1 synthetic recovery v1')},key,bytes.subarray(12)));
+  let digest;
+  try{digest=new Uint8Array(await crypto.subtle.digest('SHA-256',plain))}finally{plain.fill(0)}
+  if(Array.from(digest,x=>x.toString(16).padStart(2,'0')).join('')!=='acb295ac7e0d1dfa55a490c52b8f54e4f66fc707889eadcc878a279071fbe309')throw Error();
+  statusLine.dataset.pass='true';
+  statusLine.textContent='Laptop backup verified · All 10,000 synthetic records match.';
+ }catch{
+  statusLine.dataset.pass='false';
+  statusLine.textContent='Verification failed. Check that both files are intact and from the same recovery drill.';
+ }finally{
+  archive.value=secret.value='';
+  archive.disabled=secret.disabled=false;
+ }
+};
+</script>
+</html>
