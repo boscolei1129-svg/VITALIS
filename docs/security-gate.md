@@ -91,3 +91,11 @@ For sensitivity analysis, budget 16 bytes per dense reading and provisionally 15
 Use a private local folder outside synced storage. Keep scripts/VITALIS-Recovery.html alongside the encrypted synthetic .backup copy for independent offline verification. Keep the corresponding .key separately accessible. Open the local HTML file in Edge or Chrome and select the two files. Only the M1 synthetic export format is accepted. Test with the network disconnected. Report only the outcome.
 
 Run python tests/offline-recovery.py with Playwright and VITALIS_CHROMIUM_EXECUTABLE set to Chromium. This tests the browser reader with generated files, including damage and key mismatch. The reader cannot establish where files are stored, verify Windows disk encryption or ensure durable key custody. This manual copy has no background schedule. Production archival and deletion remain disabled pending separate checks.
+
+The owner reported successful offline recovery of the synthetic laptop copy. This is a manual drill. It provides no evidence of automatic transfer or production key custody.
+
+## M1 · Shared storage budgets
+
+scripts/storage-reservations.sql is an isolated, single-session model. It includes pending jobs in both database and archive totals. It rejects exact-limit writes and conflicting job retries. A partial accounting update leaves the reservation outstanding. No object or source data is deleted. The archive test measures serialized encrypted bytes, including metadata. The database cost and accounting snapshots are simulated.
+
+Before deployment, use trusted per-job receipts, measure physical database growth, recheck outstanding capacity before writes and verify concurrent workers in separate database sessions. Aggregate storage growth alone cannot identify which job finished. A full budget must halt new writes without removing the last verified copy.
